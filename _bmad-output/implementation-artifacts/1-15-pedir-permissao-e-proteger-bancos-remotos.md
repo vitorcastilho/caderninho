@@ -1,6 +1,6 @@
 # Story 1.15: Pedir permissão e proteger bancos remotos
 
-Status: in-progress
+Status: review
 
 <!-- Criada pelo create-story (comando /bmad-bmm-create-story 1-15 digitado pelo PO) em 2026-11-17, a partir do correct course de 2026-11-16 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-16.md, Proposta 1), com os nomes de arquivo do correct course de 2026-11-17 (sprint-change-proposal-2026-11-17.md, 4.6). -->
 <!-- Escopo reduzido pelo create-story (comando /bmad-bmm-create-story 1-15 digitado pelo PO) em 2026-12-01, a partir do correct course de 2026-12-01 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-01.md, 4.2): a parte "Bancos remotos" deixa de ser um hook sobre o shell e passa a ser na origem (sem credencial local, migrate remoto só no CI) mais `permissions.deny`. Status continua in-progress (4.2): dev-story implementa, depois code-review. -->
@@ -86,10 +86,10 @@ Os ACs abaixo são a versão reduzida. A partir da 1.15, nenhum AC é atendido p
   - [x] 11.3 `_bmad-output/project-context.md`: item do "Git & Branching" (Story 1.15) cita `permissions.deny` e não o `remote-db-guard`; Staging/Production "migrations só pelo CI"; bullets de `.env.migrate.*` e do `db:migrate --env <local|staging|production>` ajustados
   - [x] 11.4 `_bmad-output/planning-artifacts/architecture.md`: tabela e bullets de "3 Ambientes Isolados" com o texto da proposta, 4.5a (Dev Notes)
   - [x] 11.5 Comentário do `.gitignore` (sem "arquivos de migration remota") e comentário de uso no topo de `scripts/migrate.ts` (só local; remoto só no CI)
-- [ ] Task 12 (AC: #8): validação
+- [x] Task 12 (AC: #8): validação
   - [x] 12.1 `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, `npx next build`, `check-story-process` local
   - [x] 12.2 Teste real na sessão. O PO revisa em `/hooks` a remoção do hook (ou reinicia a sessão); `deny` aparece em `/permissions`. **Só comandos inofensivos se a proteção falhar:** `supabase link --help` e `npx supabase db push --help` → negados pelo Claude Code (sem `deny`, só imprimiriam a ajuda); `npm run db:status` → passa. `npm run db:migrate -- --env staging` → recusado pelo script com a mensagem do AC 2, **só depois de o PO confirmar a P1** (`.env.migrate.*` apagados): com o arquivo ainda na máquina, uma recusa com bug leria a URL e rodaria em staging; sem o arquivo, a falha seria "DATABASE_URL não definido", sem conexão. Sem a confirmação da P1, pular esse comando (os testes unitários da Task 7 cobrem a recusa) e registrar o motivo. Registrar tudo no Debug Log
-  - [ ] 12.3 Commit (`git commit -F <arquivo>`, sem `Co-Authored-By`) e push na PR #54; CI verde
+  - [x] 12.3 Commit (`git commit -F <arquivo>`, sem `Co-Authored-By`) e push na PR #54; CI verde
   - [x] 12.4 Lembrar o PO das ações P1/P2 (apagar `.env.migrate.*` e conferir que não há `.env.staging.local`/`.env.production.local`) **antes do merge** da #54 (de preferência antes da 12.2); o Claude não confere esses arquivos, só registra a confirmação do PO
   - [x] 12.5 Nenhum teste automatizado (vitest) executa `scripts/migrate.ts` com `--env staging|production` na máquina local: a recusa é testada pela função pura
 
@@ -428,6 +428,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - Escopo reduzido, Task 9.1 (vermelho): `guard-hooks.test.ts` → `Tests 1 failed | 6 passed (7)` (`× permissions.deny tem exatamente a lista da story`, `TypeError: Cannot read properties of undefined (reading 'deny')`). Verde: `scripts/bmad` 123/123.
 - Escopo reduzido, Task 12.1: `npx tsc --noEmit` 0 erros; `npm run lint` 0 avisos; `npx vitest run` 150 arquivos, 1401 testes ok (antes 1702: saíram os testes do `remote-db-guard`); `npx next build` ok; `check-story-process` local: "Processo BMAD ok.".
 - Escopo reduzido, Task 12.2 (sessão real): logo depois de gravar o `permissions.deny`, as 3 ferramentas do MCP da Vercel (`get_project_env`, `filter_project_envs`, `get_shared_env_var`) saíram da lista de ferramentas da sessão (o `deny` vale sem reiniciar). `supabase link --help` → `Permission to use Bash with command supabase link --help has been denied.`; `npx supabase db push --help` → negado da mesma forma; `npm run db:status` → passou (exit 0). `npm run db:migrate -- --env staging`: quando o Claude tentou, o classificador do modo auto negou (`[Unauthorized Access]`, coerente com "Bancos remotos" do `CLAUDE.md`); o PO rodou no terminal dele, depois da P1 → `Migration cancelada: staging só recebe migration pelo job deploy-migrations do CI (GitHub Actions). Para reaplicar, use "Re-run" do job no GitHub.`, código diferente de 0.
+- Escopo reduzido, Task 12.3: `cff22f4` no push da PR #54 (depois de `32ed0c4`, correct course, e `e4f80b5`, create-story); CI verde: `ci`, `Processo BMAD (stories alteradas)`, `Migrations do zero (pooler em modo transação)`; `Migrations no banco do ambiente` pulado, como esperado em PR (run 46763757846).
 
 ### Completion Notes List
 
@@ -521,3 +522,4 @@ Em relação a `staging` (escopo reduzido; `.claude/hooks/remote-db-guard.mjs`, 
 - 2026-11-17: `dev-story` (comando do PO), 5ª rodada: item "Abordagem no limite" levado ao PO; HALT para correct course.
 - 2026-12-01: Correct course (`sprint-change-proposal-2026-12-01.md`, aprovado pelo PO): migrate remoto só no CI, `remote-db-guard` trocado por `permissions.deny`, Story 1.16 nova.
 - 2026-12-01: Escopo reduzido aplicado pelo `create-story` (comando do PO): ACs, Tasks 7–12, Dev Notes e decisões de criação; 6 follow-ups da 5ª rodada fechados como obsoletos. Status continua in-progress.
+- 2026-12-01: `dev-story` (comando do PO), escopo reduzido: migrate remoto só no GitHub Actions (TDD), `remote-db-guard` removido, `permissions.deny` com teste, `CLAUDE.md` e documentação sem caminho manual de migration remota; testes reais na sessão; commit, push e CI da PR #54 verdes. Status → review.
