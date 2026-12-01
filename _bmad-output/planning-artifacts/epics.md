@@ -479,8 +479,9 @@ So that database problems show up before deploy.
 **Given** qualquer ambiente
 **When** o app ou as migrations conectam ao banco
 **Then** usam o pooler do Supabase em modo transacao (local 54329, staging/producao 6543)
-**And** `db:migrate --env <local|staging|production>` le o arquivo do ambiente, recusa staging/producao fora da 6543 e producao sem `--confirm-production`
-**And** o CI aplica todas as migrations do zero pelo pooler e, apos merge em staging/main, aplica no banco do ambiente via secret do repositorio
+**And** o CI aplica todas as migrations do zero pelo pooler e, apos merge em staging/main, aplica no banco do ambiente via secret do repositorio — o unico caminho para staging/producao
+
+**⚠️ Correção (correct-course 2026-12-01, `sprint-change-proposal-2026-12-01.md`):** o pedido original era paridade por containers, nao acesso local aos bancos remotos. O `db:migrate` local aceita so `--env local`; staging/producao so no CI (`GITHUB_ACTIONS=true`). Os arquivos `.env.migrate.*` deixam de existir (Story 1.15). App em container: Story 1.16.
 
 ### Story 1.14: Protecoes do Processo BMAD
 
@@ -523,10 +524,17 @@ So that I stay in control of the process and of the staging and production data.
 **When** a sessao inicia
 **Then** o `CLAUDE.md` carrega as regras "Quem conduz" (nunca invocar workflow/agente BMAD nem iniciar a proxima etapa sem o sim do PO; aviso de estado nao e pedido de execucao; agente ativo mantido ate o PO encerrar; escopo das opcoes e o do workflow) e "Bancos remotos" (comandos em staging/producao sao do PO)
 
-**Given** o hook `PreToolUse`
-**When** o `Bash` tenta rodar o `migrate`/`db:migrate` com `--env staging|production` ou ler `.env.migrate.staging`/`.env.migrate.production` (ou os nomes antigos `.env.staging.local`/`.env.production.local`, caso ainda existam em alguma maquina)
-**Then** a acao e bloqueada com "Comandos em bancos remotos sao do PO"
-**And** testes cobrem o caso real de 2026-11-16 (`CI=true DATABASE_URL=... npx tsx scripts/migrate.ts --env staging`)
+**Given** a maquina local
+**When** alguem roda `db:migrate --env staging|production` fora do GitHub Actions
+**Then** o script recusa e explica que staging/producao so recebem migration pelo job `deploy-migrations`
+**And** nao existe arquivo local com credencial de banco remoto (`.env.migrate.*` removidos do codigo, da documentacao e da maquina do PO)
+
+**Given** o `.claude/settings.json`
+**When** o Claude tenta usar caminhos que levam a credencial remota (`supabase link`, `supabase db push|pull|dump`, `vercel env pull`, ferramentas do MCP da Vercel que leem variaveis de ambiente)
+**Then** a acao e negada por `permissions.deny`
+**And** o `remote-db-guard` e removido (hook, logica, testes e registro)
+
+**⚠️ Correção (correct-course 2026-12-01, `sprint-change-proposal-2026-12-01.md`):** a protecao passa a ser na origem (sem credencial local), nao por lista de bloqueio sobre o shell.
 
 **Given** o hook `PreToolUse`
 **When** a ferramenta Skill tenta invocar workflow/agente BMAD sem que a ultima mensagem do PO seja um comando `/bmad-...` ou uma confirmacao explicita
@@ -534,6 +542,33 @@ So that I stay in control of the process and of the staging and production data.
 **And** testes cobrem o caso real de 2026-11-16 ("voltou para review" -> `code-review` invocado)
 
 **And** a secao "Limites das protecoes" do `CLAUDE.md` e atualizada
+
+### Story 1.16: App em Container Igual a Staging e Producao
+
+_(Criada pelo correct course de 2026-12-01, `sprint-change-proposal-2026-12-01.md`. Intencao original do pedido da Story 1.13: ambientes identicos por containers. Antes da Story 3.5.)_
+
+As a developer,
+I want the app to run locally in a container built the same way as the deploy,
+So that runtime and build differences show up on my machine or in CI, not after deploy.
+
+**Acceptance Criteria:**
+
+**Given** o repositorio
+**When** a versao do Node e consultada
+**Then** uma unica versao LTS esta fixada em `.nvmrc` e `engines.node` do `package.json`, usada pelo container, pelo CI e pela Vercel (a Vercel le o `engines.node`)
+
+**Given** o Supabase local no ar (`npm run db:start`)
+**When** o desenvolvedor roda o comando do app em container (ex.: `npm run app:up`)
+**Then** o compose sobe o Next em container na mesma rede do Supabase local, conectando pelo pooler em modo transacao
+**And** ha dois modos: `dev` (hot reload, codigo montado como volume) e `prod` (`next build` + `next start`, a mesma sequencia do deploy)
+
+**Given** uma PR
+**When** o CI roda
+**Then** um job constroi a imagem, sobe o app em modo `prod` contra o Supabase do CI e confere que responde (ex.: `/login` com 200)
+
+**And** o README descreve o setup com container como caminho principal (`npm run dev` fora do container continua possivel)
+**And** a arquitetura registra o que o container garante (versao do Node, build, servicos) e o que nao garante (o runtime da Vercel e serverless, nao container)
+**And** `tsc`, `eslint`, `vitest`, `next build` e o job novo do CI verdes
 
 ---
 
@@ -871,6 +906,12 @@ So that I can plan and register expenses at the level of detail that makes sense
 **Given** o sistema ainda nao foi lancado
 **When** a migration e aplicada
 **Then** o banco de staging e zerado (sem migracao de dados); o de producao e zerado na release do Epic 3
+
+**Given** o reset de um banco remoto
+**When** o PO dispara o workflow manual `reset-database` no GitHub Actions (`workflow_dispatch`, entrada `ambiente` = staging|production)
+**Then** o job zera o schema do app e aplica todas as migrations do zero pelo pooler, com a URL do secret do repositorio (o mesmo de `deploy-migrations`)
+**And** em producao o job so roda com a confirmacao digitada `production` e recusa depois do lancamento (variavel do repositorio que marca o lancamento)
+**And** nenhum reset de banco remoto e feito pela maquina local (correct-course 2026-12-01)
 
 **And** TDD, Clean Architecture, auditoria
 **And** a UX valida as telas implementadas

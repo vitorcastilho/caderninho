@@ -6,10 +6,11 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { envFileFor } from './migrate-env';
+import { LEGACY_ENV_FILES } from './migrate-env';
 
-// Story 1.13, Task 9.4 (correct course 2026-11-17): os arquivos da migration
-// remota não podem ser carregados pelo Next. Com `.env.production.local`, todo
+// Story 1.13, Task 9.4 (correct course 2026-11-17); Story 1.15 (correct course
+// 2026-12-01): não há mais arquivo de migration remota; fica a prova de por que
+// `next.config.ts` e `db:migrate` recusam o `.env.production.local`. Com ele, todo
 // `next build`/`next start` local usava o banco e os segredos de produção.
 //
 // O `loadEnvConfig` roda num processo filho: no vitest `NODE_ENV=test`, e nesse
@@ -37,11 +38,9 @@ function filesLoadedByNext(cwd: string, mode: 'production' | 'dev'): string[] {
 
 describe('arquivos .env carregados pelo Next', () => {
   let dir: string;
-  const MIGRATE_FILES = [envFileFor('staging'), envFileFor('production')];
-
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'next-env-files-'));
-    for (const file of [...MIGRATE_FILES, '.env.local', '.env.production.local']) {
+    for (const file of ['.env.local', '.env.production.local']) {
       writeFileSync(join(dir, file), 'DATABASE_URL=postgresql://u:p@exemplo.invalid:6543/postgres\n');
     }
   });
@@ -50,20 +49,12 @@ describe('arquivos .env carregados pelo Next', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('controle positivo: em modo produção o Next carrega o .env.production.local (por isso o nome antigo era perigoso)', () => {
+  it('em modo produção (next build/start) o Next carrega o .env.production.local antes do .env.local — por isso ele é recusado', () => {
     expect(filesLoadedByNext(dir, 'production')).toEqual(['.env.production.local', '.env.local']);
+    expect(LEGACY_ENV_FILES).toContain('.env.production.local');
   });
 
-  it('em modo produção (next build/start) o Next não carrega os arquivos de migration remota', () => {
-    const loaded = filesLoadedByNext(dir, 'production');
-
-    for (const file of MIGRATE_FILES) expect(loaded).not.toContain(file);
-  });
-
-  it('em modo desenvolvimento (next dev) o Next também não carrega os arquivos de migration remota', () => {
-    const loaded = filesLoadedByNext(dir, 'dev');
-
-    expect(loaded).toContain('.env.local');
-    for (const file of MIGRATE_FILES) expect(loaded).not.toContain(file);
+  it('em modo desenvolvimento (next dev) o Next carrega o .env.local', () => {
+    expect(filesLoadedByNext(dir, 'dev')).toContain('.env.local');
   });
 });

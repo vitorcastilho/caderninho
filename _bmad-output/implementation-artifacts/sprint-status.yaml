@@ -41,7 +41,7 @@ story_location: _bmad-output/implementation-artifacts
 
 development_status:
   # Epic 1: Fundacao e Autenticacao
-  epic-1: in-progress  # reaberto para hotfixes 1-9 a 1-15; 1-12 a 1-14 seguem o correct course de processo (sprint-change-proposal-2026-11-15-processo.md); volta a done quando 1-10/1-11 forem validadas em produção e 1-12 a 1-15 concluídas (1-15: correct course 2026-11-16)
+  epic-1: in-progress  # reaberto para hotfixes 1-9 a 1-16; 1-12 a 1-14 seguem o correct course de processo (sprint-change-proposal-2026-11-15-processo.md); volta a done quando 1-10/1-11 forem validadas em produção e 1-12 a 1-16 concluídas (1-15: correct course 2026-11-16; 1-15 reduzida e 1-16 nova: correct course 2026-12-01)
   1-1-inicializacao-do-projeto-e-estrutura-base: done
   1-2-design-system-e-layout-responsivo: done
   1-3-banco-de-dados-e-supabase-local: done
@@ -54,9 +54,10 @@ development_status:
   1-10-hotfix-pool-conexoes-modo-transacao: review
   1-11-hotfix-rate-limit-por-tipo-de-requisicao: review
   1-12-login-google-em-staging-e-producao: backlog  # refazer pelo create-story (correct course processo, Proposta 2)
-  1-13-ambiente-local-igual-staging-e-producao: done  # code review 7ª rodada ok (2026-11-17); P5 concluída; P3 e P4 com o PO no merge em staging
+  1-13-ambiente-local-igual-staging-e-producao: done  # code review 7ª rodada ok (2026-11-17); migration remota local removida pela 1-15 (correct course 2026-12-01)
   1-14-protecoes-do-processo-bmad: done  # correct course processo, Proposta 5 — primeira da fila
-  1-15-pedir-permissao-e-proteger-bancos-remotos: backlog  # correct course 2026-11-16 (sprint-change-proposal-2026-11-16.md), Proposta 1
+  1-15-pedir-permissao-e-proteger-bancos-remotos: done  # escopo reduzido pelo correct course 2026-12-01 (sprint-change-proposal-2026-12-01.md); code review 7ª rodada ok (2026-12-01); secret ausente no deploy-migrations fica para story futura (decisão do PO)
+  1-16-app-em-container-igual-a-staging-e-producao: backlog  # correct course 2026-12-01 — depois da 1-15, antes da 3-5
   epic-1-retrospective: optional
 
   # Epic 2: Estrutura Financeira e Categorizacao
@@ -98,7 +99,7 @@ development_status:
   3-4e-subcategorias-sugeridas-e-criacao-inline: review
   3-4f-ajustes-mobile-a11y-e-sidebar: review
   # correct-course 2026-11-15 (hierarquia de gastos): 3.5–3.7 novas; antigas 3.5/3.6 renumeradas para 3.8/3.9
-  3-5-hierarquia-completa-orcamento-e-metodo-nos-4-niveis: backlog
+  3-5-hierarquia-completa-orcamento-e-metodo-nos-4-niveis: backlog  # depois da 1-16; inclui workflow reset-database (correct course 2026-12-01)
   3-6-registro-rapido-subcategorias-frequentes-e-metodo: backlog
   3-7-onboarding-hierarquia-correta: backlog
   3-8-reclassificacao-retroativa-de-categorias: backlog
