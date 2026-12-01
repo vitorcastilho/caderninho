@@ -122,7 +122,7 @@ export function parseMigrateArgs(argv: readonly string[]): MigrateArgs {
       // `npm run db:migrate --env staging` (sem `--`): o npm consome o `--env`
       // e só repassa "staging" ao script — que rodaria no local em silêncio.
       throw new Error(
-        `Argumento desconhecido: "${arg}". Repasse as opções ao script depois de "--": npm run db:migrate -- --env local. ${REMOTE_ONLY_IN_CI_HINT}`,
+        `Argumento desconhecido: "${arg}". Repasse as opções ao script depois de "--". Fora do CI, só o local (npm run db:migrate -- --env local). ${REMOTE_ONLY_IN_CI_HINT}`,
       );
     } else {
       throw new Error(`Argumento desconhecido: "${arg}". Opções: --env local, --confirm-production. ${REMOTE_ONLY_IN_CI_HINT}`);
@@ -145,9 +145,13 @@ export function envFileFor(env: MigrateEnv): string | undefined {
   return env === 'local' ? LOCAL_ENV_FILE : undefined;
 }
 
-/** Caminho do `.env.local` a partir da raiz do repositório, não do diretório atual. */
-export function envFilePath(rootDir: string): string {
-  return join(rootDir, LOCAL_ENV_FILE);
+/**
+ * Caminho do arquivo do ambiente a partir da raiz do repositório, não do
+ * diretório atual; undefined para staging e produção (sem arquivo, regra do `envFileFor`).
+ */
+export function envFilePath(env: MigrateEnv, rootDir: string): string | undefined {
+  const file = envFileFor(env);
+  return file === undefined ? undefined : join(rootDir, file);
 }
 
 /** Origem da URL de cada ambiente, para as mensagens. */

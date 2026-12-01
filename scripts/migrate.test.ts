@@ -9,6 +9,12 @@ import { describe, expect, it } from 'vitest';
 // (`lib/migrate-env.test.ts`); aqui fica a ordem das chamadas no script. O
 // teste lê o código-fonte e nunca executa `scripts/migrate.ts` com
 // `--env staging|production` (Task 12.5).
+//
+// Limites (code review 7ª rodada): é uma conferência de posição no texto, não
+// de fluxo. Pega a troca de ordem das chamadas e a condição da recusa invertida
+// ou trocada; não pega um nome de função citado num comentário no fim de uma
+// linha de código (só comentários de linha inteira e de bloco são removidos —
+// tirar `//…` do fim da linha apagaria `postgresql://` dentro de strings).
 const SOURCE = readFileSync(join(process.cwd(), 'scripts', 'migrate.ts'), 'utf8')
   // Sem comentários: o cabeçalho cita `--env staging` e os nomes das funções.
   .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -38,5 +44,13 @@ describe('scripts/migrate.ts — ordem da recusa do remoto', () => {
 
     expect(exit).toBeGreaterThan(check);
     expect(exit).toBeLessThan(firstCall('legacyEnvFilesError'));
+  });
+
+  it('a saída depende da recusa (if (!<resultado>.ok)), não de outra condição', () => {
+    const block = SOURCE.slice(firstCall('checkRemoteMigrateAllowed'), firstCall('legacyEnvFilesError'));
+    const result = /const (\w+) = checkRemoteMigrateAllowed\(/.exec(SOURCE)?.[1];
+
+    expect(result).toBeDefined();
+    expect(block).toMatch(new RegExp(`if \\(!${result}\\.ok\\) \\{[\\s\\S]*?process\\.exit\\(1\\)`));
   });
 });

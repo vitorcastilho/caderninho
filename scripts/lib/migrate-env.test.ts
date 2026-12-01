@@ -63,6 +63,12 @@ describe('parseMigrateArgs', () => {
     expect(() => parseMigrateArgs(['staging'])).toThrow(/npm run db:migrate -- --env/);
   });
 
+  // Code review 7ª rodada: quem digitou `npm run db:migrate --env staging`
+  // entende que o `--env local` sugerido é o único que vale fora do CI.
+  it('argumento solto: diz que fora do CI só vale o local', () => {
+    expect(() => parseMigrateArgs(['staging'])).toThrow(/Fora do CI, só o local \(npm run db:migrate -- --env local\)/);
+  });
+
   // Code review 6ª rodada (AC 9): as mensagens não ensinam a rodar staging ou
   // produção pela máquina local; lembram que o remoto é só pelo CI.
   it.each([
@@ -139,7 +145,14 @@ describe('checkRemoteMigrateAllowed', () => {
 
 describe('envFilePath', () => {
   it('monta o caminho do .env.local a partir da raiz do repositório (não do diretório atual)', () => {
-    expect(envFilePath('/repo')).toBe('/repo/.env.local');
+    expect(envFilePath('local', '/repo')).toBe('/repo/.env.local');
+  });
+
+  // Code review 7ª rodada: a mesma regra do `envFileFor` (só o local tem
+  // arquivo), sem o chamador precisar consultar as duas funções.
+  it('staging e produção não têm caminho de arquivo (só a variável do CI)', () => {
+    expect(envFilePath('staging', '/repo')).toBeUndefined();
+    expect(envFilePath('production', '/repo')).toBeUndefined();
   });
 });
 

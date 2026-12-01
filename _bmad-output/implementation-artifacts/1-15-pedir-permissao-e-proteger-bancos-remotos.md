@@ -1,6 +1,6 @@
 # Story 1.15: Pedir permissão e proteger bancos remotos
 
-Status: review
+Status: done
 
 <!-- Criada pelo create-story (comando /bmad-bmm-create-story 1-15 digitado pelo PO) em 2026-11-17, a partir do correct course de 2026-11-16 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-16.md, Proposta 1), com os nomes de arquivo do correct course de 2026-11-17 (sprint-change-proposal-2026-11-17.md, 4.6). -->
 <!-- Escopo reduzido pelo create-story (comando /bmad-bmm-create-story 1-15 digitado pelo PO) em 2026-12-01, a partir do correct course de 2026-12-01 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-01.md, 4.2): a parte "Bancos remotos" deixa de ser um hook sobre o shell e passa a ser na origem (sem credencial local, migrate remoto só no CI) mais `permissions.deny`. Status continua in-progress (4.2): dev-story implementa, depois code-review. -->
@@ -40,8 +40,10 @@ Os ACs abaixo são a versão reduzida. A partir da 1.15, nenhum AC é atendido p
    **And** `npm run db:migrate`, `--env local`, `db:reset:local`, `db:push`, `db:studio` e `db:generate` funcionam como antes (`.env.local`, pooler 54329).
    **And** o código não lê mais nenhum arquivo de banco remoto: saem o mapeamento `staging`/`production` → `.env.migrate.*` e o `checkEnvFileKeys`. Ficam o `LEGACY_ENV_FILES` e a recusa de `.env.production.local`/`.env.staging.local` no `next.config.ts` e no `db:migrate`, com a mensagem trocada de "renomeie para `.env.migrate.*`" para "apague".
 
-3. **`permissions.deny`.** **Given** o `.claude/settings.json` **When** o Claude tenta um caminho que leva à credencial remota **Then** a ação é negada pelo Claude Code, com a lista exata de "permissions.deny" (Dev Notes): `supabase link`, `supabase db push|pull|dump` (direto e via `npx`), `vercel env pull` (direto e via `npx`) e as ferramentas do MCP da Vercel que leem variáveis de ambiente.
+3. **`permissions.deny`.** **Given** o `.claude/settings.json` **When** o Claude tenta um caminho que leva à credencial remota **Then** a ação é negada pelo Claude Code, com a lista exata de "permissions.deny" (Dev Notes): `supabase link`, `supabase db push|pull|dump` (direto e via `npx`), `vercel env pull` e `vercel pull` (direto e via `npx`) e as ferramentas do MCP da Vercel que leem variáveis de ambiente.
    **And** um teste confere que o `settings.json` tem exatamente essa lista.
+   <!-- `vercel pull` acrescentado por decisão do PO no dev-story de 2026-12-01 (follow-up da 6ª rodada do code review); AC e Dev Notes alinhados no code review da 7ª rodada (opção 1, escolhida pelo PO). -->
+
 
 4. **Camada 2: Skill BMAD só com o sim do PO (já entregue, sem mudança).** **Given** o hook `PreToolUse` novo para `Skill` (`.claude/hooks/bmad-skill-guard.mjs`, lógica em `scripts/bmad/skill-guard.mjs`) **When** o Claude chama a ferramenta Skill com `tool_input.skill` começando por `bmad-` (workflows, agentes e demais skills BMAD; aceitar prefixo de plugin `<nome>:bmad-…`) **Then**:
    - em `permission_mode` `default`, `acceptEdits`, `auto` ou `plan` (ou ausente): o hook sai 0 com o JSON `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Processo BMAD: o Claude quer invocar <skill> por conta própria. Confirme só se você pediu esta etapa (CLAUDE.md, \"Quem conduz\")."}}`, que abre a confirmação nativa do Claude Code. É essa confirmação que conta como "confirmação explícita" do PO;
@@ -211,12 +213,13 @@ O bullet "Bancos remotos" (hoje ~30 linhas) vira:
 
 ```markdown
 - Bancos remotos: a proteção principal é não haver credencial local. O `permissions.deny` do
-  `.claude/settings.json` nega `supabase link`, `supabase db push|pull|dump`, `vercel env pull` e as
-  ferramentas do MCP da Vercel que leem variáveis; ele casa pelo começo do comando, então formas
-  indiretas (`npx supabase@x …`, prefixos como `sudo`/`env`) não são cobertas.
+  `.claude/settings.json` nega `supabase link`, `supabase db push|pull|dump`, `vercel env pull`,
+  `vercel pull` e as ferramentas do MCP da Vercel que leem variáveis; ele casa pelo começo do comando,
+  então formas indiretas (`npx supabase@x …`, prefixos como `sudo`/`env`) não são cobertas. Também não
+  nega `supabase projects api-keys` (devolve a `service_role` key se houver `supabase login`).
 ```
 
-Os bullets do story-guard, do skill-guard e "Sem proteção de branch" ficam como estão. No README, a linha do `remote-db-guard` na tabela de "Processo BMAD e proteções" vira: `| Negação na sessão | `permissions.deny` em `.claude/settings.json` | Nega comandos e ferramentas que levam à credencial de banco remoto (`supabase link`, `supabase db push|pull|dump`, `vercel env pull`, variáveis da Vercel pelo MCP); migration em staging/produção só pelo CI |`; na célula da Instrução, "comandos em bancos remotos são do PO" vira "operação em bancos remotos só pelo CI".
+Os bullets do story-guard, do skill-guard e "Sem proteção de branch" ficam como estão. No README, a linha do `remote-db-guard` na tabela de "Processo BMAD e proteções" vira: `| Negação na sessão | `permissions.deny` em `.claude/settings.json` | Nega comandos e ferramentas que levam à credencial de banco remoto (`supabase link`, `supabase db push|pull|dump`, `vercel env pull`, `vercel pull`, variáveis da Vercel pelo MCP); migration em staging/produção só pelo CI |`; na célula da Instrução, "comandos em bancos remotos são do PO" vira "operação em bancos remotos só pelo CI".
 
 ### permissions.deny (AC 3)
 
@@ -235,6 +238,8 @@ Lista exata (o teste da Task 9 confere igualdade, sem ordem):
     "Bash(npx supabase db dump *)",
     "Bash(vercel env pull *)",
     "Bash(npx vercel env pull *)",
+    "Bash(vercel pull *)",
+    "Bash(npx vercel pull *)",
     "mcp__plugin_vercel_vercel__get_project_env",
     "mcp__plugin_vercel_vercel__filter_project_envs",
     "mcp__plugin_vercel_vercel__get_shared_env_var"
@@ -502,6 +507,12 @@ Claude Opus 5.5 (claude-opus-5-5)
   - ✅ Resolved review finding [Low]: mensagens de argumento desconhecido citam `--env local` e "Staging e produção só pelo CI (job deploy-migrations)." no lugar de `--env <local|staging|production>`.
   - ✅ Resolved review finding [Low]: `migrate.ts` decide se lê arquivo pelo `envFileFor(args.env)`, a mesma regra do `migrate-env.ts`.
   - ✅ Resolved review finding [Low]: follow-ups commitados (`e35286c`), push na PR #54 e CI conferido de novo (verde).
+- 2026-12-01 (code-review, 7ª rodada, opção 1 "corrigir automaticamente", escolhida pelo PO):
+  - [Medium] AC 3 e Dev Notes (lista do `deny`, "Limites a documentar", linha do README) alinhados às 15 regras implementadas com a decisão do PO (`vercel pull`).
+  - [Low] `envFilePath(env, rootDir)` volta a receber o ambiente e devolve `undefined` para staging/produção (mesma regra do `envFileFor`); `migrate.ts` chama só o `envFilePath`. Testes: 2 em `migrate-env.test.ts` (vermelho: `Tests 2 failed | 70 passed (72)`; verde).
+  - [Low] `scripts/migrate.test.ts`: limites do teste documentados e caso novo conferindo `if (!<resultado>.ok) { … process.exit(1)` da recusa. Verde no código original (9/9); com a condição invertida por mutação temporária, `× a saída depende da recusa …` (`Tests 1 failed | 8 passed (9)`); `migrate.ts` restaurado.
+  - [Low] Mensagem do argumento solto: "Fora do CI, só o local (npm run db:migrate -- --env local)." (vermelho: `Tests 1 failed | 72 passed (73)`; verde).
+  - Validação: `npx tsc --noEmit` 0 erros; `npm run lint` 0 avisos; `npx vitest run` 151 arquivos, 1414 testes ok; `npx next build` ok.
 
 ### File List
 
@@ -528,6 +539,14 @@ Em relação a `staging` (escopo reduzido; `.claude/hooks/remote-db-guard.mjs`, 
 - `_bmad-output/implementation-artifacts/1-15-pedir-permissao-e-proteger-bancos-remotos.md`
 - `_bmad-output/implementation-artifacts/sprint-status.yaml`
 
+## Senior Developer Review (AI)
+
+- **Revisor:** Vitorcastilho (workflow `code-review`, Claude Opus 5.5), 2026-12-01, 7ª rodada (escopo reduzido).
+- **Resultado:** Aprovada (Approve). ACs 1–9 implementados; File List igual ao git (20 arquivos em relação a `staging`); CI da PR #54 verde no HEAD revisado (`3d5f0f4`).
+- **Achados:** 0 High, 1 Medium, 3 Low, todos corrigidos nesta rodada (opção 1, escolhida pelo PO): AC 3/Dev Notes alinhados ao `deny` com `vercel pull`; `envFilePath` com o ambiente; teste de ordem do `migrate.ts` com a condição da recusa e limites documentados; mensagem do argumento solto.
+- **Fica para depois (decisão do PO na 6ª rodada):** secret ausente no `deploy-migrations` (aviso e saída 0) em story futura ou correct course; `supabase projects api-keys` só documentado nos limites.
+- **Checklist visual/DS:** não se aplica (story sem UI).
+
 ## Change Log
 
 - 2026-11-17: Story criada pelo `create-story` (comando do PO); decisões de criação listadas para confirmação do PO.
@@ -547,3 +566,4 @@ Em relação a `staging` (escopo reduzido; `.claude/hooks/remote-db-guard.mjs`, 
 - 2026-12-01: `dev-story` (comando do PO), escopo reduzido: migrate remoto só no GitHub Actions (TDD), `remote-db-guard` removido, `permissions.deny` com teste, `CLAUDE.md` e documentação sem caminho manual de migration remota; testes reais na sessão; commit, push e CI da PR #54 verdes. Status → review.
 - 2026-12-01: Code review, 6ª rodada (`/bmad-bmm-code-review 1-15`, comando do PO), escopo reduzido: ACs 1–9 implementados; 0 High, 2 Medium, 4 Low; o PO escolheu criar action items ("Review Follow-ups (AI)", 6ª rodada). Status → in-progress.
 - 2026-12-01: Addressed code review findings - 6 items resolved (Date: 2026-12-01). `dev-story` (comando do PO), 6ª rodada: `vercel pull` no `permissions.deny` (decisão do PO), teste da ordem da recusa em `scripts/migrate.ts`, mensagens do `parseMigrateArgs` sem o remoto local e `envFileFor` no `migrate.ts`, com TDD; secret ausente no CI deixado para uma story futura (decisão do PO); commit, push e CI da PR #54 verdes. Status → review.
+- 2026-12-01: Code review, 7ª rodada (`/bmad-bmm-code-review 1-15`, comando do PO): 0 High, 1 Medium, 3 Low; o PO escolheu corrigir automaticamente: AC 3 e Dev Notes alinhados ao `deny` com `vercel pull`, `envFilePath` com o ambiente, teste de ordem do `migrate.ts` com a condição da recusa, mensagem do argumento solto, com TDD. Aprovada. Status → done.
