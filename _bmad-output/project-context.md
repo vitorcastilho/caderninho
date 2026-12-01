@@ -322,7 +322,7 @@ console.log(JSON.stringify({
 
 **3 Ambientes isolados:**
 
-- **Development**: Supabase CLI + Docker local (`npm run db:start` + `npm run dev`); `.env.local` pelo pooler local `postgresql://postgres.pooler-dev:postgres@127.0.0.1:54329/postgres`
+- **Development** (Story 1.16): Supabase CLI no Docker (`npm run db:start`) + app Next em container (`npm run app:up`, `next dev` com hot reload; `npm run app:up:prod` = `next build` + `next start`; `npm run app:down`), na rede `supabase_network_caderninho`, pelo pooler `supabase_pooler_caderninho:6543`. Node do `.nvmrc` (= `engines.node`, `Dockerfile` e CI). Alternativa sem container: `npm run dev`, com o `.env.local` pelo pooler local `postgresql://postgres.pooler-dev:postgres@127.0.0.1:54329/postgres`
 - **Staging**: Vercel preview + projeto Supabase de staging; migrations só pelo CI (`deploy-migrations`, secret `STAGING_DATABASE_URL`, pooler 6543)
 - **Production**: Vercel production + projeto Supabase de produção; migrations só pelo CI (`deploy-migrations`, secret `PRODUCTION_DATABASE_URL`, pooler 6543)
 - Nenhuma credencial de banco remoto na máquina local (Story 1.15); todo `.env*` no `.gitignore`, exceto `.env.example`. Nunca criar `.env.production.local`: `next.config.ts` e `db:migrate` recusam rodar com ele (ou com `.env.staging.local`) na raiz

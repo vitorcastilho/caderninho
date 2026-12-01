@@ -1,0 +1,31 @@
+name: caderninho
+
+services:
+  app-dev:
+    profiles: [dev]
+    build: { context: ., target: dev }
+    env_file: .env.local
+    environment:
+      # O .env.local aponta para 127.0.0.1:54329, que dentro do container é o próprio container.
+      DATABASE_URL: postgresql://postgres.pooler-dev:postgres@supabase_pooler_caderninho:6543/postgres
+    ports: ["3000:3000"]
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/.next
+    networks: [supabase]
+
+  app-prod:
+    profiles: [prod]
+    build: { context: ., target: prod }
+    env_file: .env.local
+    environment:
+      DATABASE_URL: postgresql://postgres.pooler-dev:postgres@supabase_pooler_caderninho:6543/postgres
+      NODE_ENV: production
+    ports: ["3000:3000"]
+    networks: [supabase]
+
+networks:
+  supabase:
+    name: supabase_network_caderninho
+    external: true

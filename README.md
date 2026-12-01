@@ -34,7 +34,7 @@ App de gestão financeira familiar. Feito para famílias que querem ter controle
 
 ## Pré-requisitos
 
-- **Node.js** 22+ ([download](https://nodejs.org/))
+- **Node.js** na versão do `.nvmrc` (26), a mesma do container, do CI e da Vercel. Com o [nvm](https://github.com/nvm-sh/nvm): `nvm install` e `nvm use` na raiz do projeto
 - **Docker Desktop** rodando (para Supabase local) ([download](https://www.docker.com/products/docker-desktop/))
 - **Supabase CLI** (`npm install -g supabase`)
 - **Git**
@@ -61,11 +61,22 @@ npm run db:start
 # 5. Rode as migrations do banco
 npm run db:migrate
 
-# 6. Inicie o servidor de desenvolvimento
-npm run dev
+# 6. Suba o app em container (next dev com hot reload)
+npm run app:up
 ```
 
-A aplicação estará disponível em `http://localhost:3000`.
+A aplicação estará disponível em `http://localhost:3000`. Para derrubar: `npm run app:down`.
+
+O container usa a mesma versão do Node do deploy e conecta ao banco pelo pooler em modo transação na porta 6543, dentro da rede Docker do Supabase local (`supabase_network_caderninho`), como staging e produção. As variáveis vêm do `.env.local`; só o `DATABASE_URL` é trocado pelo endereço do pooler dentro da rede.
+
+| Modo | Comando | O que roda |
+|---|---|---|
+| Desenvolvimento | `npm run app:up` | `next dev`, com o código montado como volume (hot reload) |
+| Igual ao deploy | `npm run app:up:prod` | `next build` na imagem + `next start` no container |
+
+**Alternativa sem container:** `npm run dev` roda o Next direto na máquina, com o `.env.local` (pooler em `127.0.0.1:54329`). Use um ou outro: os dois usam a porta 3000.
+
+As migrations rodam sempre na máquina (`npm run db:migrate`), não no container.
 
 Para parar o Supabase local: `npm run db:stop`.
 
@@ -106,6 +117,9 @@ Copie `.env.example` para `.env.local` e preencha os valores.
 | `npm run dev` | Servidor de desenvolvimento (Turbopack) |
 | `npm run build` | Compila para produção |
 | `npm run start` | Servidor de produção (requer `build` antes) |
+| `npm run app:up` | Sobe o app em container no modo desenvolvimento (`next dev`, hot reload) |
+| `npm run app:up:prod` | Sobe o app em container como no deploy (`next build` + `next start`) |
+| `npm run app:down` | Derruba o app em container (os dois modos) |
 | `npm run lint` | ESLint |
 | `npm run type-check` | Verifica tipos TypeScript (`tsc --noEmit`) |
 | `npm run test` | Testes unitários (Vitest) |
@@ -361,6 +375,7 @@ main (produção)
 ### CI/CD
 
 - **Pull Request** → GitHub Actions executa: lint, type-check, testes, build
+- **`app-container`** (PR e push): constrói a imagem, sobe o app em modo prod contra o Supabase do CI e confere `GET /login` e um cadastro gravado no banco pelo pooler; em falha, imprime os logs do container
 - **Push em branch** → Vercel cria preview deploy automático
 - **Merge em main** → Vercel faz deploy em produção
 
@@ -370,7 +385,7 @@ main (produção)
 
 | Ambiente | Infraestrutura | Banco | URL |
 |---|---|---|---|
-| **Development** | Docker local | Supabase CLI (container) | `http://localhost:3000` |
+| **Development** | App Next em container (compose, modos dev/prod) | Supabase CLI (container) | `http://localhost:3000` |
 | **Staging** | Vercel preview | Projeto Supabase separado (gratuito) | `*.vercel.app` |
 | **Production** | Vercel | Projeto Supabase de produção | URL de produção |
 
@@ -448,13 +463,26 @@ Error: Cannot connect to the Docker daemon
 
 Abra o Docker Desktop e espere ele inicializar completamente antes de rodar `npm run db:start`.
 
+### Rede `supabase_network_caderninho` não encontrada
+
+```
+network supabase_network_caderninho declared as external, but could not be found
+```
+
+O app em container entra na rede do Supabase local, que só existe com ele no ar. Rode `npm run db:start` e depois `npm run app:up`.
+
+### Hot reload não reflete no `npm run app:up`
+
+No Linux o container recebe os eventos de arquivo do volume montado. No macOS e no Windows isso pode falhar: acrescente `WATCHPACK_POLLING=true` ao `.env.local` e rode `npm run app:up` de novo.
+
 ### Porta 3000 ocupada
 
 ```
 Error: Port 3000 is already in use
+Bind for 0.0.0.0:3000 failed: port is already allocated
 ```
 
-Mate o processo que está usando a porta:
+O `npm run dev` e o `npm run app:up` (ou `app:up:prod`) disputam a porta 3000: pare um antes de subir o outro (`npm run app:down` derruba o container). Se for outro processo, mate-o:
 
 ```bash
 lsof -ti:3000 | xargs kill -9
