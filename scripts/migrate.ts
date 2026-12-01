@@ -7,6 +7,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 
 import {
   parseMigrateArgs,
+  envFileFor,
   envFilePath,
   describeTarget,
   checkTarget,
@@ -53,7 +54,7 @@ if (legacyError) {
 }
 
 // Só o local tem arquivo; staging/produção (no CI) usam só a variável do job.
-const envFile = args.env === 'local' ? envFilePath(ROOT_DIR) : undefined;
+const envFile = envFileFor(args.env) === undefined ? undefined : envFilePath(ROOT_DIR);
 const envFileContent = envFile && existsSync(envFile) ? readFileSync(envFile, 'utf8') : undefined;
 
 const resolved = resolveDatabaseUrl({

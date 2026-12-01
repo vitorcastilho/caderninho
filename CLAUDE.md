@@ -49,9 +49,10 @@ Elas não cobrem tudo:
 - O hook considera o último workflow invocado até outro ser invocado (não sabe quando um
   workflow terminou). Neste intervalo, valem as regras deste arquivo.
 - Bancos remotos: a proteção principal é não haver credencial local. O `permissions.deny` do
-  `.claude/settings.json` nega `supabase link`, `supabase db push|pull|dump`, `vercel env pull` e as
-  ferramentas do MCP da Vercel que leem variáveis; ele casa pelo começo do comando, então formas
-  indiretas (`npx supabase@x …`, prefixos como `sudo`/`env`) não são cobertas.
+  `.claude/settings.json` nega `supabase link`, `supabase db push|pull|dump`, `vercel env pull`,
+  `vercel pull` e as ferramentas do MCP da Vercel que leem variáveis; ele casa pelo começo do comando,
+  então formas indiretas (`npx supabase@x …`, prefixos como `sudo`/`env`) não são cobertas. Também não
+  nega `supabase projects api-keys` (devolve a `service_role` key se houver `supabase login`).
 - Skill BMAD: o hook pede confirmação a cada invocação pela ferramenta Skill; o comando digitado
   pelo PO não passa por ele. Em `bypassPermissions`/`dontAsk`, bloqueia. Não vê o Claude "assumindo"
   uma etapa sem a Skill (ex.: seguir um `workflow.yaml` lido sem agente): a Camada 1 e o hook da

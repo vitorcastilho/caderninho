@@ -1,6 +1,6 @@
 # Story 1.15: Pedir permissão e proteger bancos remotos
 
-Status: review
+Status: in-progress
 
 <!-- Criada pelo create-story (comando /bmad-bmm-create-story 1-15 digitado pelo PO) em 2026-11-17, a partir do correct course de 2026-11-16 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-16.md, Proposta 1), com os nomes de arquivo do correct course de 2026-11-17 (sprint-change-proposal-2026-11-17.md, 4.6). -->
 <!-- Escopo reduzido pelo create-story (comando /bmad-bmm-create-story 1-15 digitado pelo PO) em 2026-12-01, a partir do correct course de 2026-12-01 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-01.md, 4.2): a parte "Bancos remotos" deixa de ser um hook sobre o shell e passa a ser na origem (sem credencial local, migrate remoto só no CI) mais `permissions.deny`. Status continua in-progress (4.2): dev-story implementa, depois code-review. -->
@@ -170,6 +170,15 @@ Os ACs abaixo são a versão reduzida. A partir da 1.15, nenhum AC é atendido p
 - [x] [AI-Review][Low] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (outras ferramentas de busca; não há arquivo a encontrar)
 - [x] [AI-Review][Low] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (hosts montados com aspas; sem URL remota local)
 - [x] [AI-Review][Low] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (o bullet de ~30 linhas é trocado pelo texto curto, Task 10)
+
+#### 6ª rodada (code review de 2026-12-01, escopo reduzido)
+
+- [x] [AI-Review][Medium] `vercel pull` (e `npx vercel pull`) grava em `.vercel/.env.<ambiente>.local` todas as variáveis do projeto, inclusive o `DATABASE_URL` remoto, e não está no `permissions.deny` nem em "Limites das proteções". Mesmo caso: `supabase projects api-keys --project-ref …` devolve a `service_role` key com `supabase login`. Acrescentar `Bash(vercel pull *)` e `Bash(npx vercel pull *)` ao `deny`, ao teste e ao `CLAUDE.md`/README (muda a "lista exata" do AC 3: decisão do PO) [.claude/settings.json; scripts/bmad/guard-hooks.test.ts:78; CLAUDE.md "Limites das proteções"]
+- [x] [AI-Review][Medium] Com o CI como único caminho, o `deploy-migrations` sem o secret só emite `::warning::` e sai com 0: um secret apagado ou renomeado deixa o merge em `main` verde e produção sem migration, enquanto a Vercel publica o app novo. O `ci.yml` está fora do escopo desta story (Dev Notes): levar ao PO (falhar quando o secret faltar no push em `main`, ou story futura) e registrar a decisão no Dev Agent Record [.github/workflows/ci.yml:173-186]
+- [x] [AI-Review][Low] A ordem exigida no AC 2 (recusa antes de ler qualquer `.env` ou conectar) não tem teste automático; só a função pura é testada, e mover a chamada em `migrate.ts` não quebra nenhum teste (o `resolveDatabaseUrl` também recusa, como segunda barreira). Cobrir sem executar o migrate remoto (Task 12.5) [scripts/migrate.ts:43-47]
+- [x] [AI-Review][Low] Mensagens de erro do `parseMigrateArgs` ainda sugerem o remoto pela máquina local: `npm run db:migrate -- --env <local|staging|production>` e `Opções: --env <local|staging|production>` (contraria o espírito do AC 9) [scripts/lib/migrate-env.ts:124, :127]
+- [x] [AI-Review][Low] A regra "só o local tem arquivo" está em dois lugares: `migrate.ts` usa `args.env === 'local' ? envFilePath(...)` em vez de `envFileFor(args.env)` [scripts/migrate.ts:56]
+- [ ] [AI-Review][Low] CI do HEAD `1f999c6` com o job `ci` ainda `pending` na PR #54; o "CI verde" do Debug Log vale para `cff22f4`. Conferir o CI depois dos follow-ups [AC 8]
 
 ## Dev Notes
 
@@ -429,6 +438,10 @@ Claude Opus 5.5 (claude-opus-5-5)
 - Escopo reduzido, Task 12.1: `npx tsc --noEmit` 0 erros; `npm run lint` 0 avisos; `npx vitest run` 150 arquivos, 1401 testes ok (antes 1702: saíram os testes do `remote-db-guard`); `npx next build` ok; `check-story-process` local: "Processo BMAD ok.".
 - Escopo reduzido, Task 12.2 (sessão real): logo depois de gravar o `permissions.deny`, as 3 ferramentas do MCP da Vercel (`get_project_env`, `filter_project_envs`, `get_shared_env_var`) saíram da lista de ferramentas da sessão (o `deny` vale sem reiniciar). `supabase link --help` → `Permission to use Bash with command supabase link --help has been denied.`; `npx supabase db push --help` → negado da mesma forma; `npm run db:status` → passou (exit 0). `npm run db:migrate -- --env staging`: quando o Claude tentou, o classificador do modo auto negou (`[Unauthorized Access]`, coerente com "Bancos remotos" do `CLAUDE.md`); o PO rodou no terminal dele, depois da P1 → `Migration cancelada: staging só recebe migration pelo job deploy-migrations do CI (GitHub Actions). Para reaplicar, use "Re-run" do job no GitHub.`, código diferente de 0.
 - Escopo reduzido, Task 12.3: `cff22f4` no push da PR #54 (depois de `32ed0c4`, correct course, e `e4f80b5`, create-story); CI verde: `ci`, `Processo BMAD (stories alteradas)`, `Migrations do zero (pooler em modo transação)`; `Migrations no banco do ambiente` pulado, como esperado em PR (run 46763757846).
+- Follow-ups da 6ª rodada, `vercel pull` (vermelho): `npx vitest run scripts/bmad/guard-hooks.test.ts` → `Tests 1 failed | 6 passed (7)` (`× permissions.deny tem exatamente a lista da story`). Verde depois de acrescentar as 2 regras: 7/7.
+- Follow-ups da 6ª rodada, ordem do `migrate.ts` (teste novo `scripts/migrate.test.ts`, só lê o código-fonte): o código já estava na ordem certa, então o vermelho veio de uma mutação temporária (bloco da recusa movido para depois do `legacyEnvFilesError`, por script no scratchpad) → `Tests 3 failed | 5 passed (8)` (`× recusa o remoto antes de legacyEnvFilesError`, `× recusa o remoto antes de existsSync`, `× sai com código 1 quando a recusa vem, antes de seguir`). `migrate.ts` restaurado com `git checkout` → 8/8.
+- Follow-ups da 6ª rodada, mensagens do `parseMigrateArgs` (vermelho): `npx vitest run scripts/lib/migrate-env.test.ts` → `Tests 2 failed | 69 passed (71)` (`× mensagem de argumento solto não sugere o remoto pela máquina local`, `× mensagem de opção desconhecida …`). Verde: 71/71.
+- Follow-ups da 6ª rodada (validação): `npx tsc --noEmit` 0 erros; `npm run lint` 0 avisos; `npx vitest run` 151 arquivos, 1411 testes ok (antes 1401); `npx next build` ok. CI de `1f999c6` conferido antes dos follow-ups: verde (`ci`, `Processo BMAD (stories alteradas)`, `Migrations do zero`; `Migrations no banco do ambiente` pulado, run 46764286380).
 
 ### Completion Notes List
 
@@ -481,6 +494,12 @@ Claude Opus 5.5 (claude-opus-5-5)
   - `permissions.deny` (AC 3): 13 regras no `.claude/settings.json`, conferidas por teste (igualdade sem ordem).
   - `CLAUDE.md` ("Bancos remotos" e "Limites das proteções" curtos), README, `docs/deploy-producao.md`, `project-context.md`, arquitetura (4.5a) e `.gitignore` sem caminho manual de migration remota; emergência = "Re-run" do job (AC 1, 7, 9).
   - Testes: 14 novos/reescritos em `migrate-env.test.ts`, 2 em `guard-hooks.test.ts`, `next-env-files.test.ts` reduzido ao controle do `.env.production.local`. Validação real na sessão (Task 12.2) no Debug Log.
+- 2026-12-01 (dev-story, follow-ups da 6ª rodada do code review): o PO decidiu os dois itens Medium antes da implementação (incluir `vercel pull` no `deny`; secret ausente no CI fica para uma story futura).
+  - ✅ Resolved review finding [Medium]: `Bash(vercel pull *)` e `Bash(npx vercel pull *)` no `permissions.deny` (15 regras), no teste e na linha do README; "Limites das proteções" do `CLAUDE.md` cita o `vercel pull` e documenta que `supabase projects api-keys` não é negado (decisão do PO: só documentar). A lista de Dev Notes e o texto do AC 3 não foram alterados (o dev-story não mexe nessas seções): a lista vigente é a do `settings.json` e do teste.
+  - ✅ Resolved review finding [Medium]: decisão do PO (2026-12-01): o `ci.yml` não muda nesta story; o secret ausente no `deploy-migrations` (hoje aviso e saída 0) fica para uma story futura ou correct course, a pedido do PO.
+  - ✅ Resolved review finding [Low]: `scripts/migrate.test.ts` confere, pelo código-fonte sem comentários, que `checkRemoteMigrateAllowed` vem depois do `parseMigrateArgs` e antes de `legacyEnvFilesError`, `existsSync`, `readFileSync`, `resolveDatabaseUrl`, `postgres` e `migrate`, com `process.exit(1)` entre a recusa e o resto. Nunca executa o migrate remoto (Task 12.5).
+  - ✅ Resolved review finding [Low]: mensagens de argumento desconhecido citam `--env local` e "Staging e produção só pelo CI (job deploy-migrations)." no lugar de `--env <local|staging|production>`.
+  - ✅ Resolved review finding [Low]: `migrate.ts` decide se lê arquivo pelo `envFileFor(args.env)`, a mesma regra do `migrate-env.ts`.
 
 ### File List
 
@@ -495,6 +514,7 @@ Em relação a `staging` (escopo reduzido; `.claude/hooks/remote-db-guard.mjs`, 
 - `scripts/lib/migrate-env.test.ts`
 - `scripts/lib/next-env-files.test.ts`
 - `scripts/migrate.ts`
+- `scripts/migrate.test.ts` (novo, code review 6ª rodada)
 - `CLAUDE.md`
 - `README.md`
 - `docs/deploy-producao.md`
@@ -523,3 +543,4 @@ Em relação a `staging` (escopo reduzido; `.claude/hooks/remote-db-guard.mjs`, 
 - 2026-12-01: Correct course (`sprint-change-proposal-2026-12-01.md`, aprovado pelo PO): migrate remoto só no CI, `remote-db-guard` trocado por `permissions.deny`, Story 1.16 nova.
 - 2026-12-01: Escopo reduzido aplicado pelo `create-story` (comando do PO): ACs, Tasks 7–12, Dev Notes e decisões de criação; 6 follow-ups da 5ª rodada fechados como obsoletos. Status continua in-progress.
 - 2026-12-01: `dev-story` (comando do PO), escopo reduzido: migrate remoto só no GitHub Actions (TDD), `remote-db-guard` removido, `permissions.deny` com teste, `CLAUDE.md` e documentação sem caminho manual de migration remota; testes reais na sessão; commit, push e CI da PR #54 verdes. Status → review.
+- 2026-12-01: Code review, 6ª rodada (`/bmad-bmm-code-review 1-15`, comando do PO), escopo reduzido: ACs 1–9 implementados; 0 High, 2 Medium, 4 Low; o PO escolheu criar action items ("Review Follow-ups (AI)", 6ª rodada). Status → in-progress.

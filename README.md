@@ -418,7 +418,7 @@ O projeto é desenvolvido com agentes e workflows BMAD: toda story passa por `cr
 |---|---|---|
 | Instrução | `CLAUDE.md` | Carregado pelo Claude Code em toda sessão: só workflows BMAD alteram stories; fora disso, parar e perguntar; o PO conduz (o Claude pergunta "posso assumir?"); operação em bancos remotos só pelo CI; nunca `git worktree` |
 | Bloqueio na sessão | `.claude/settings.json` → `.claude/hooks/bmad-story-guard.mjs` (lógica em `scripts/bmad/story-guard.mjs`) | Hook `PreToolUse` que barra escrita em stories e no `sprint-status.yaml` quando o último workflow BMAD invocado não permite |
-| Negação na sessão | `permissions.deny` em `.claude/settings.json` | Nega comandos e ferramentas que levam à credencial de banco remoto (`supabase link`, `supabase db push\|pull\|dump`, `vercel env pull`, variáveis da Vercel pelo MCP); migration em staging/produção só pelo CI |
+| Negação na sessão | `permissions.deny` em `.claude/settings.json` | Nega comandos e ferramentas que levam à credencial de banco remoto (`supabase link`, `supabase db push\|pull\|dump`, `vercel env pull`, `vercel pull`, variáveis da Vercel pelo MCP); migration em staging/produção só pelo CI |
 | Confirmação na sessão | `.claude/hooks/bmad-skill-guard.mjs` (lógica em `scripts/bmad/skill-guard.mjs`) | Hook `PreToolUse` da ferramenta `Skill`: skill BMAD chamada pelo Claude abre a confirmação nativa do Claude Code (em `bypassPermissions`/`dontAsk`, bloqueia); o comando `/bmad-…` digitado pelo PO não passa por ele |
 | CI | job `bmad-process` em `.github/workflows/ci.yml` (`scripts/bmad/check-story-process.ts`) | Story alterada em `review`/`done` precisa do Dev Agent Record; em `done`, do registro de code review |
 

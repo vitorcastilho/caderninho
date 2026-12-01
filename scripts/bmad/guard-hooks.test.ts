@@ -91,6 +91,10 @@ describe('.claude/settings.json', () => {
         'Bash(npx supabase db dump *)',
         'Bash(vercel env pull *)',
         'Bash(npx vercel env pull *)',
+        // Code review 6ª rodada (decisão do PO, 2026-12-01): o `vercel pull`
+        // grava em `.vercel/.env.<ambiente>.local` todas as variáveis da Vercel.
+        'Bash(vercel pull *)',
+        'Bash(npx vercel pull *)',
         'mcp__plugin_vercel_vercel__get_project_env',
         'mcp__plugin_vercel_vercel__filter_project_envs',
         'mcp__plugin_vercel_vercel__get_shared_env_var',

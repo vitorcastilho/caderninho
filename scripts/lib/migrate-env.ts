@@ -45,6 +45,7 @@ const CI_SOURCE = 'variável DATABASE_URL do CI';
 const ENV_VALUE_REQUIRED = '--env exige um valor: local, staging ou production.';
 const LOOPBACK_HOSTS: readonly string[] = ['127.0.0.1', 'localhost', '[::1]'];
 const ENV_REPEATED = '--env só pode aparecer uma vez.';
+const REMOTE_ONLY_IN_CI_HINT = 'Staging e produção só pelo CI (job deploy-migrations).';
 
 /**
  * Project ref do Supabase de cada ambiente remoto — fonte única (os testes
@@ -121,10 +122,10 @@ export function parseMigrateArgs(argv: readonly string[]): MigrateArgs {
       // `npm run db:migrate --env staging` (sem `--`): o npm consome o `--env`
       // e só repassa "staging" ao script — que rodaria no local em silêncio.
       throw new Error(
-        `Argumento desconhecido: "${arg}". Repasse as opções ao script depois de "--": npm run db:migrate -- --env <local|staging|production>`,
+        `Argumento desconhecido: "${arg}". Repasse as opções ao script depois de "--": npm run db:migrate -- --env local. ${REMOTE_ONLY_IN_CI_HINT}`,
       );
     } else {
-      throw new Error(`Argumento desconhecido: "${arg}". Opções: --env <local|staging|production>, --confirm-production`);
+      throw new Error(`Argumento desconhecido: "${arg}". Opções: --env local, --confirm-production. ${REMOTE_ONLY_IN_CI_HINT}`);
     }
   }
 

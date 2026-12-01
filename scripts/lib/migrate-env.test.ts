@@ -62,6 +62,24 @@ describe('parseMigrateArgs', () => {
   it('recusa argumento solto e lembra do "--" do npm (npm run db:migrate --env staging)', () => {
     expect(() => parseMigrateArgs(['staging'])).toThrow(/npm run db:migrate -- --env/);
   });
+
+  // Code review 6ª rodada (AC 9): as mensagens não ensinam a rodar staging ou
+  // produção pela máquina local; lembram que o remoto é só pelo CI.
+  it.each([
+    ['argumento solto', ['staging']],
+    ['opção desconhecida', ['--confim-production']],
+  ])('mensagem de %s não sugere o remoto pela máquina local', (_caso, argv) => {
+    let message = '';
+    try {
+      parseMigrateArgs(argv);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).not.toMatch(/<local\|staging\|production>/);
+    expect(message).toMatch(/--env local/);
+    expect(message).toMatch(/só pelo CI/);
+  });
 });
 
 describe('parseMigrateArgs — combinações ambíguas (5ª rodada)', () => {
