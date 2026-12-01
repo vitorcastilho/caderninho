@@ -3,6 +3,7 @@
 Status: in-progress
 
 <!-- Criada pelo create-story (comando /bmad-bmm-create-story 1-15 digitado pelo PO) em 2026-11-17, a partir do correct course de 2026-11-16 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-16.md, Proposta 1), com os nomes de arquivo do correct course de 2026-11-17 (sprint-change-proposal-2026-11-17.md, 4.6). -->
+<!-- Escopo reduzido pelo create-story (comando /bmad-bmm-create-story 1-15 digitado pelo PO) em 2026-12-01, a partir do correct course de 2026-12-01 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-01.md, 4.2): a parte "Bancos remotos" deixa de ser um hook sobre o shell e passa a ser na origem (sem credencial local, migrate remoto só no CI) mais `permissions.deny`. Status continua in-progress (4.2): dev-story implementa, depois code-review. -->
 
 ## Story
 
@@ -19,37 +20,78 @@ Em 2026-11-16, durante e depois do code review da Story 1.13, com as proteções
 
 Nada foi aplicado em staging: 18/18 migrations, igual ao journal. Mas as duas brechas eram reais. O `CLAUDE.md` não proibia o Claude de invocar um workflow por iniciativa própria, e o hook da 1.14 só protege a escrita em stories e no `sprint-status.yaml`. A regra "comandos remotos são do PO" existia só na memória do Claude. Esta story transforma as duas regras em texto do `CLAUDE.md` (Camada 1) e em barreira no hook `PreToolUse` (Camada 2), seguindo o padrão da 1.14.
 
+### Mudança de rumo (correct course 2026-12-01)
+
+A parte "Bancos remotos" foi implementada como um hook sobre o texto do shell (`remote-db-guard`, 589 linhas). Depois de 5 rodadas de code review, ele ainda deixava passar formas novas. O correct course de 2026-12-01 encontrou a causa: a Story 1.13 deixou a senha dos bancos remotos na pasta do repositório (`.env.migrate.*`) para um `db:migrate --env staging|production` local que o PO não pediu (a intenção era paridade por containers, Story 1.16). Decisões do PO:
+
+- migration de staging/produção **só pelo CI** (job `deploy-migrations`, que já funciona com os secrets do repositório); emergência = "Re-run" do job;
+- nenhuma credencial de banco remoto na máquina local (o PO apaga os `.env.migrate.*`, ações P1/P2);
+- `remote-db-guard` removido e trocado por `permissions.deny` no `.claude/settings.json`;
+- "Quem conduz" e o `bmad-skill-guard` ficam como estão.
+
+Os ACs abaixo são a versão reduzida. A partir da 1.15, nenhum AC é atendido por uma lista de bloqueio sobre o texto do shell.
+
 ## Acceptance Criteria
 
-1. **Camada 1: `CLAUDE.md`.** **Given** qualquer sessão do Claude Code no repositório **When** a sessão inicia **Then** o `CLAUDE.md` carrega as seções "Quem conduz" e "Bancos remotos" e o primeiro item de "Processo BMAD" ajustado, com o texto exato da seção "Conteúdo novo do CLAUDE.md" (Dev Notes): nunca invocar workflow/agente BMAD nem iniciar a próxima etapa sem o sim do PO; aviso de estado não é pedido de execução; agente ativo mantido até o PO encerrar; escopo das opções é o do workflow; comandos e arquivos de staging/produção são do PO.
+1. **Camada 1: `CLAUDE.md`.** **Given** qualquer sessão do Claude Code no repositório **When** a sessão inicia **Then** o `CLAUDE.md` carrega "Quem conduz" e o primeiro item de "Processo BMAD" (já entregues, sem mudança) e a seção "Bancos remotos" com o texto exato de "Conteúdo do CLAUDE.md" (Dev Notes): operação em staging/produção só pelo CI; não há credencial remota local e o Claude não cria nem busca uma; o Claude nunca executa comandos contra staging/produção e, se uma operação remota for necessária, descreve o workflow do CI para o PO disparar.
 
-2. **Camada 2: hook de bancos remotos no `Bash`.** **Given** o hook `PreToolUse` novo (`.claude/hooks/remote-db-guard.mjs`, lógica em `scripts/bmad/remote-db-guard.mjs`) **When** o `Bash` recebe um comando em que algum trecho (separado por `&&`, `||`, `;`, `|`, quebra de linha):
-   - (a) roda o migrate (`db:migrate` ou um arquivo terminado em `migrate.ts`) com `--env staging|production` ou `--env=staging|production`, sendo o comando do trecho (depois de pular atribuições `VAR=valor`) um executor: `npm`, `pnpm`, `yarn`, `npx`, `tsx`, `node`, `bun`, `bunx`, `ts-node`, `sh`, `bash`, `zsh`, `env`, `time`, `nohup`, `timeout`, `xargs` (basename, ex.: `./node_modules/.bin/tsx`);
-   - (b) cita `.env.migrate.staging`, `.env.migrate.production`, `.env.staging.local` ou `.env.production.local` (como palavra ou fim de caminho, inclusive depois de `=`, `<`, `:` ou aspas), ou um glob que começa por `.env` e contém `*`, `?` ou `[` (ex.: `cat .env*`, `source .env.migrate.*`);
-   - (c) cita um host remoto do Supabase: `<algo>.pooler.supabase.com` ou `<algo>.supabase.co`;
-   - (d) roda o CLI `supabase` com `link`, `--linked`, `--db-url`, ou `db push|pull|dump` sem `--local`;
+2. **Migrate remoto só no CI (TDD).** **Given** a máquina local (sem `GITHUB_ACTIONS=true`) **When** alguém roda o migrate com `--env staging|production` em qualquer forma (`npm run db:migrate -- --env staging`, `npx tsx scripts/migrate.ts --env=production --confirm-production`, `CI=true DATABASE_URL=… npx tsx scripts/migrate.ts --env staging`, que é o caso real de 2026-11-16) **Then** o script sai com código 1 **antes de ler qualquer arquivo `.env` ou conectar**, com a mensagem `Migration cancelada: <env> só recebe migration pelo job deploy-migrations do CI (GitHub Actions). Para reaplicar, use "Re-run" do job no GitHub.`
+   **And** no GitHub Actions, staging/produção usam só o `DATABASE_URL` da variável do job (não há arquivo), com as checagens de hoje: porta 6543, project ref do ambiente, `--confirm-production`, refs divergentes.
+   **And** `npm run db:migrate`, `--env local`, `db:reset:local`, `db:push`, `db:studio` e `db:generate` funcionam como antes (`.env.local`, pooler 54329).
+   **And** o código não lê mais nenhum arquivo de banco remoto: saem o mapeamento `staging`/`production` → `.env.migrate.*` e o `checkEnvFileKeys`. Ficam o `LEGACY_ENV_FILES` e a recusa de `.env.production.local`/`.env.staging.local` no `next.config.ts` e no `db:migrate`, com a mensagem trocada de "renomeie para `.env.migrate.*`" para "apague".
 
-   **Then** o hook sai com código 2 e a mensagem `Comandos em bancos remotos são do PO: <motivo>. Passe o comando para o PO rodar.` **And** passam (exit 0, sem saída): `npm run db:migrate`, `npm run db:migrate -- --env local`, `npm run db:reset:local`, `npm run db:start|stop|status`, `supabase start|stop|status|db reset` (local), `npx vitest run …`, e textos que só citam o migrate remoto sem executá-lo (`grep -n "db:migrate -- --env staging" README.md`, `git commit -m "… --env staging …"`, `gh pr create --body "… --env production …"`, `echo …`).
+3. **`permissions.deny`.** **Given** o `.claude/settings.json` **When** o Claude tenta um caminho que leva à credencial remota **Then** a ação é negada pelo Claude Code, com a lista exata de "permissions.deny" (Dev Notes): `supabase link`, `supabase db push|pull|dump` (direto e via `npx`), `vercel env pull` (direto e via `npx`) e as ferramentas do MCP da Vercel que leem variáveis de ambiente.
+   **And** um teste confere que o `settings.json` tem exatamente essa lista.
 
-3. **Camada 2: arquivos de banco remoto nas ferramentas de arquivo.** **Given** o mesmo hook, registrado também para `Read|Grep|Write|Edit|MultiEdit` **When** `Read`/`Write`/`Edit`/`MultiEdit` têm `file_path` cujo nome é um dos quatro arquivos do AC 2(b), ou `Grep` tem `path` com um desses nomes ou `glob` que começa por `.env` **Then** o hook bloqueia com a mesma mensagem. **And** `.env.local`, `.env.example` e qualquer outro arquivo passam.
-
-4. **Camada 2: Skill BMAD só com o sim do PO.** **Given** o hook `PreToolUse` novo para `Skill` (`.claude/hooks/bmad-skill-guard.mjs`, lógica em `scripts/bmad/skill-guard.mjs`) **When** o Claude chama a ferramenta Skill com `tool_input.skill` começando por `bmad-` (workflows, agentes e demais skills BMAD; aceitar prefixo de plugin `<nome>:bmad-…`) **Then**:
+4. **Camada 2: Skill BMAD só com o sim do PO (já entregue, sem mudança).** **Given** o hook `PreToolUse` novo para `Skill` (`.claude/hooks/bmad-skill-guard.mjs`, lógica em `scripts/bmad/skill-guard.mjs`) **When** o Claude chama a ferramenta Skill com `tool_input.skill` começando por `bmad-` (workflows, agentes e demais skills BMAD; aceitar prefixo de plugin `<nome>:bmad-…`) **Then**:
    - em `permission_mode` `default`, `acceptEdits`, `auto` ou `plan` (ou ausente): o hook sai 0 com o JSON `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Processo BMAD: o Claude quer invocar <skill> por conta própria. Confirme só se você pediu esta etapa (CLAUDE.md, \"Quem conduz\")."}}`, que abre a confirmação nativa do Claude Code. É essa confirmação que conta como "confirmação explícita" do PO;
    - em `bypassPermissions` ou `dontAsk` (a confirmação pode não aparecer): sai 2 com `Bloqueado pelo processo BMAD: invocar <skill> exige o sim do PO. Peça ao PO para digitar /<skill>.`;
    - Skill que não é BMAD (ex.: `simplify`, `vercel:deploy`): sai 0 sem saída.
    **And** o comando `/bmad-…` digitado pelo PO não passa por este hook (a documentação de hooks: "typing `/skillname` directly bypasses `PreToolUse`"), então continua funcionando sem confirmação extra.
 
-5. **Testes dos casos reais de 2026-11-16 (TDD).** **Given** os testes co-localizados **When** rodam **Then** é bloqueado o caso real `CI=true DATABASE_URL=postgresql://postgres.ref:senha@aws-1-us-east-2.pooler.supabase.com:6543/postgres npx tsx scripts/migrate.ts --env staging` (por (a) e por (c)), e também `npm run db:migrate -- --env production --confirm-production`, `npx tsx scripts/migrate.ts --env=staging`, `cd scripts && npx tsx migrate.ts --env staging`, `cat .env.migrate.staging`, `source .env.migrate.production && psql "$DATABASE_URL"`, `psql "postgresql://…@db.ref.supabase.co:5432/postgres"`, `npx supabase db push`, `Read` de `/repo/.env.migrate.production`; **And** o caso real "voltou para review" → Skill `bmad-bmm-code-review` em modo `auto` recebe `ask` (nunca passa direto); **And** todos os casos permitidos do AC 2 e AC 3 passam.
+5. **Remoção do `remote-db-guard`.** **Given** a proteção na origem (AC 2) e o `permissions.deny` (AC 3) **When** a story termina **Then** não existem mais `.claude/hooks/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.mjs` e `scripts/bmad/remote-db-guard.test.ts`, nem a entrada dele em `hooks.PreToolUse` do `.claude/settings.json` e os casos dele em `scripts/bmad/guard-hooks.test.ts`. O código fica no histórico do git.
+   **And** o `bmad-story-guard` (1.14) e seus 83 testes continuam como estão; o `bmad-skill-guard` e seus testes também.
 
-6. **Falha segura e desempenho.** **Given** os dois hooks novos **When** a entrada é inválida **Then** bloqueiam (exit 2) só se o texto bruto citar algo protegido (nome de arquivo do AC 2(b), `--env staging|production` ou `bmad-`); senão saem 0. **And** nenhum dos dois lê o transcript (decisão só pela entrada da ferramenta), rodam com `node` puro (`.mjs`, Node 22.16 não executa TypeScript) e têm `timeout` explícito no `settings.json`. **And** o hook da 1.14 (`bmad-story-guard`) e seus 83 testes continuam como estão.
+6. **Falha segura e desempenho (só o skill-guard).** **Given** o `bmad-skill-guard` **When** a entrada é inválida **Then** bloqueia (exit 2) só se o texto bruto citar `bmad-`; senão sai 0. **And** não lê o transcript, roda com `node` puro (`.mjs`) e tem `timeout` explícito no `settings.json` (já entregue; o teste continua passando).
 
-7. **Limites documentados.** **Given** o `CLAUDE.md` e o README **When** alguém lê sobre as proteções **Then** a seção "Limites das proteções" do `CLAUDE.md` e a seção "Processo BMAD e proteções" do README citam os hooks novos e o que eles não cobrem (texto em Dev Notes, "Limites a documentar").
+7. **Limites documentados.** **Given** o `CLAUDE.md` e o README **When** alguém lê sobre as proteções **Then** a frase de abertura de "Limites das proteções" cita o `permissions.deny` no lugar do `remote-db-guard.mjs`, o bullet "Bancos remotos" (~30 linhas) é trocado pelo texto curto de "Limites a documentar" (Dev Notes), e a tabela de "Processo BMAD e proteções" do README troca a linha do `remote-db-guard` por uma do `permissions.deny`. Os bullets do story-guard, do skill-guard e "Sem proteção de branch" ficam.
 
-8. **Validação.** **Given** a story está completa **When** a validação roda **Then** TDD com a saída vermelha no Debug Log, `npx tsc --noEmit` 0 erros, `npm run lint` 0 avisos, `npx vitest run` 100%, `npx next build` ok, CI da PR verde (`ci` e `bmad-process`) **And** os hooks são testados de verdade na sessão (Task 6), sem nenhum comando que alcance staging ou produção se o hook falhar.
+8. **Validação.** **Given** a story está completa **When** a validação roda **Then** TDD com a saída vermelha no Debug Log, `npx tsc --noEmit` 0 erros, `npm run lint` 0 avisos, `npx vitest run` 100%, `npx next build` ok, `check-story-process` local ok, CI da PR #54 verde (`ci`, `bmad-process`, `migrations`) **And** testes reais na sessão (Task 12): o `deny` bloqueia (ex.: `supabase link --help`) e o `db:migrate --env staging` local é recusado pelo script, sem nenhum comando que alcance staging ou produção se a proteção falhar.
+
+9. **Documentação sem caminho manual de migration remota.** **Given** README, `docs/deploy-producao.md`, `_bmad-output/project-context.md`, `_bmad-output/planning-artifacts/architecture.md` (4.5a da proposta), comentário do `.gitignore` e comentário de uso de `scripts/migrate.ts` **When** alguém procura como aplicar migration em staging/produção **Then** só encontra o job `deploy-migrations` (merge em `staging`/`main`) e, em emergência, o "Re-run" do job no GitHub. **And** nenhum desses arquivos manda criar `.env.migrate.*` nem rodar `db:migrate --env staging|production` localmente. **And** os registros históricos (stories, correct courses, `epics.md`) não mudam.
 
 ## Tasks / Subtasks
 
 <!-- Sem UI: a Fase 0 (Design System & Protótipos) não se aplica. -->
+
+<!-- Tasks 1–6: implementação de 2026-11-17 (histórico; as referências a AC são da versão anterior). As partes do remote-db-guard (Task 1, entrypoint/registro/testes dele na Task 3, limites dele nas Tasks 4–5, testes reais dele na 6.2) foram superadas pelo correct course de 2026-12-01 e saem pela Task 8; o código fica no histórico do git. Tasks 7–12: escopo reduzido. -->
+
+- [ ] Task 7 (AC: #2): migrate remoto só no CI, com TDD em `scripts/lib/migrate-env.test.ts`
+  - [ ] 7.1 Testes vermelhos (saída no Debug Log): função pura nova, ex. `checkRemoteMigrateAllowed(env, processEnv)` → `TargetCheck`: recusa `staging`/`production` sem `GITHUB_ACTIONS=true` (inclusive com `CI=true` e com `DATABASE_URL` no shell, o caso real de 2026-11-16), com a mensagem exata do AC 2; aceita `local` sempre e remoto com `GITHUB_ACTIONS=true`. `resolveDatabaseUrl` para remoto: só a variável do job, sem arquivo. `legacyEnvFilesError` com a mensagem "apague". Testes de `envFileFor`/`envFilePath` só para `local` (ou removidos junto com o mapeamento remoto); testes de `checkEnvFileKeys` removidos; `checkTarget` sem origem cita a variável do CI no remoto (hoje cita `.env.migrate.*`).
+  - [ ] 7.2 Implementar em `scripts/lib/migrate-env.ts` e chamar em `scripts/migrate.ts` **logo depois de `parseMigrateArgs`**, antes de `legacyEnvFilesError`, de `existsSync`/`readFileSync` e de qualquer conexão; o caminho remoto não lê arquivo nenhum
+  - [ ] 7.3 `scripts/lib/next-env-files.test.ts`: tirar a dependência de `envFileFor('staging'|'production')` (os casos dos arquivos de migration remota perdem o sentido); manter o controle positivo do `.env.production.local`, que justifica a recusa do `next.config.ts`
+  - [ ] 7.4 Verde + refatorar; testes do `drizzleKitDatabaseUrl`/`drizzleKitCredentials` intactos
+- [ ] Task 8 (AC: #5): remover o `remote-db-guard`
+  - [ ] 8.1 Apagar `.claude/hooks/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.test.ts`
+  - [ ] 8.2 Tirar a entrada dele de `hooks.PreToolUse` no `.claude/settings.json`; em `scripts/bmad/guard-hooks.test.ts`, remover o `describe` do remote-db-guard e a asserção do matcher dele (o teste do settings passa a exigir que ele **não** esteja registrado)
+  - [ ] 8.3 `scripts/bmad/story-guard.mjs`: conforme a Decisão 2 (abaixo), voltar `SEGMENT_SPLIT` e `unquote` a não exportados (só o remote-db-guard os importava); 83 testes da 1.14 verdes
+  - [ ] 8.4 Conferir que nenhum arquivo de código, teste ou config cita `remote-db-guard` (`grep -rn remote-db-guard scripts src .github`, sem `cd` antes, e `grep -n` em `.claude/settings.json`)
+- [ ] Task 9 (AC: #3): `permissions.deny`
+  - [ ] 9.1 Teste vermelho em `scripts/bmad/guard-hooks.test.ts` (`describe('.claude/settings.json')`): `permissions.deny` igual à lista exata de Dev Notes, em qualquer ordem
+  - [ ] 9.2 Acrescentar `permissions.deny` ao `.claude/settings.json` (mesmo arquivo dos hooks; `settings.local.json` não muda)
+- [ ] Task 10 (AC: #1, #7): `CLAUDE.md`: "Bancos remotos" e "Limites das proteções" com o texto de Dev Notes; "Quem conduz" e os demais bullets sem mudança
+- [ ] Task 11 (AC: #9): documentação
+  - [ ] 11.1 README: linhas `db:migrate -- --env staging|production` da tabela de scripts saem; tabela "Um só caminho de conexão" com a coluna "Onde rodam as migrations"; bullets de `.env.migrate.*` e de `checkEnvFileKeys` saem; "Nunca crie `.env.production.local`" passa a dizer "apague"; passo 3 de "Staging completo" sem caminho manual; tabela "Processo BMAD e proteções" (célula da Instrução e linha do `permissions.deny`); emergência = "Re-run" do job
+  - [ ] 11.2 `docs/deploy-producao.md`: seção "Após criar o projeto, aplicar as migrations" sem o bloco manual (só secret + `deploy-migrations` + "Re-run"); nota do `.env.production.local` com "apague"; item do checklist sem "(manual: …)"
+  - [ ] 11.3 `_bmad-output/project-context.md`: item do "Git & Branching" (Story 1.15) cita `permissions.deny` e não o `remote-db-guard`; Staging/Production "migrations só pelo CI"; bullets de `.env.migrate.*` e do `db:migrate --env <local|staging|production>` ajustados
+  - [ ] 11.4 `_bmad-output/planning-artifacts/architecture.md`: tabela e bullets de "3 Ambientes Isolados" com o texto da proposta, 4.5a (Dev Notes)
+  - [ ] 11.5 Comentário do `.gitignore` (sem "arquivos de migration remota") e comentário de uso no topo de `scripts/migrate.ts` (só local; remoto só no CI)
+- [ ] Task 12 (AC: #8): validação
+  - [ ] 12.1 `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, `npx next build`, `check-story-process` local
+  - [ ] 12.2 Teste real na sessão. O PO revisa em `/hooks` a remoção do hook (ou reinicia a sessão); `deny` aparece em `/permissions`. **Só comandos inofensivos se a proteção falhar:** `supabase link --help` e `npx supabase db push --help` → negados pelo Claude Code (sem `deny`, só imprimiriam a ajuda); `npm run db:status` → passa. `npm run db:migrate -- --env staging` → recusado pelo script com a mensagem do AC 2, **só depois de o PO confirmar a P1** (`.env.migrate.*` apagados): com o arquivo ainda na máquina, uma recusa com bug leria a URL e rodaria em staging; sem o arquivo, a falha seria "DATABASE_URL não definido", sem conexão. Sem a confirmação da P1, pular esse comando (os testes unitários da Task 7 cobrem a recusa) e registrar o motivo. Registrar tudo no Debug Log
+  - [ ] 12.3 Commit (`git commit -F <arquivo>`, sem `Co-Authored-By`) e push na PR #54; CI verde
+  - [ ] 12.4 Lembrar o PO das ações P1/P2 (apagar `.env.migrate.*` e conferir que não há `.env.staging.local`/`.env.production.local`) **antes do merge** da #54 (de preferência antes da 12.2); o Claude não confere esses arquivos, só registra a confirmação do PO
+  - [ ] 12.5 Nenhum teste automatizado (vitest) executa `scripts/migrate.ts` com `--env staging|production` na máquina local: a recusa é testada pela função pura
 
 - [x] Task 1 (AC: #2, #3, #5, #6): lógica do guard de bancos remotos com TDD, `scripts/bmad/remote-db-guard.mjs`
   - [x] 1.1 Testes vermelhos em `scripts/bmad/remote-db-guard.test.ts` (todos os bloqueios e permissões dos AC 2, 3 e 5, em `it.each`); colar a saída vermelha no Debug Log
@@ -121,78 +163,140 @@ Nada foi aplicado em staging: 18/18 migrations, igual ao journal. Mas as duas br
 
 #### 5ª rodada (code review de 2026-11-17, depois dos follow-ups da 4ª rodada)
 
-- [ ] [AI-Review][High] Nomes gerados durante a execução escapam do guard e não estão nos limites: `ls -A | xargs grep DATABASE_URL`, `git ls-files -o -i --exclude-standard | xargs cat`, `git status --ignored --porcelain | cut -c4- | xargs cat`, `cat $(ls -A | grep migrate)` e `git add -f . && git diff --cached` (este também deixa o segredo pronto para commit e push) passam. Bloquear as formas comuns (`ls -a|-A` ou `git ls-files -o|-i`/`git status --ignored` alimentando `xargs`, `git add -f|--force` sem caminho ou sobre a raiz) e documentar a classe ("nomes produzidos em tempo de execução") em "Limites das proteções" [scripts/bmad/remote-db-guard.mjs:472-501; CLAUDE.md]
-- [ ] [AI-Review][Medium] Expansões que viram texto vazio montam o nome ou o valor do `--env`: `cat .env.migrate.staging$NOPE`, `.env.migrate.sta$()ging`, `` .env.migrate.sta``ging ``, `.env.migrate.sta$''ging`, `cat $'\x2eenv.migrate.staging'`; `--env staging$NOPE`, `--env sta$()ging`, `--env stag$'i'ng`. Tratar como dinâmico (remoto) valor do `--env` que contenha `$` ou crase; conferir os nomes também com essas expansões removidas e `$'…'` decodificado; testes com TDD no `it.each` [scripts/bmad/remote-db-guard.mjs:124-130, :489-493; scripts/bmad/remote-db-guard.test.ts]
-- [ ] [AI-Review][Medium] Prefixos e `xargs` deixam o migrate remoto passar: `eval npx tsx scripts/migrate.ts --env staging` (builtin, fora dos limites), `stdbuf`, `watch`, `corepack pnpm db:migrate --env staging`; `echo staging | xargs -I{} npx tsx scripts/migrate.ts --env {}` e `… | xargs npx tsx scripts/migrate.ts --env`. Incluir `eval`; com `xargs`, tratar `--env` sem valor ou com `{}` como dinâmico; documentar os demais prefixos [scripts/bmad/remote-db-guard.mjs:31-34, :133-150; CLAUDE.md]
+- [x] [AI-Review][High] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (nomes gerados durante a execução; não há arquivo a alcançar)
+- [x] [AI-Review][Medium] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (expansões vazias no nome do arquivo ou no `--env`; o script recusa o remoto fora do CI)
+- [x] [AI-Review][Medium] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (prefixos e `xargs` antes do migrate; o script recusa o remoto fora do CI)
 - [x] [AI-Review][Medium] Abordagem no limite: 5ª rodada de casos que escapam de uma lista de bloqueio sobre o texto do shell (guard com 589 linhas, analisador de shell feito à mão). Levar ao PO a proposta de um `/bmad-bmm-correct-course` para avaliar um controle no nível do sistema (tirar os `.env.migrate.*` da pasta do repositório, decisão da Story 1.13, ou sandbox do Claude Code bloqueando a leitura desses arquivos), com o hook como segunda camada. Fora do escopo desta story: registrar a decisão do PO no Dev Agent Record [scripts/bmad/remote-db-guard.mjs]
-- [ ] [AI-Review][Low] Outras ferramentas de busca não cobertas nem documentadas: `ag -u`, `ag --hidden --skip-vcs-ignores`, `ugrep -r`, `ack`, e `RIPGREP_CONFIG_PATH=… rg` com config que ative `--no-ignore`. Documentar nos limites (ou bloquear) [CLAUDE.md "Limites das proteções"]
-- [ ] [AI-Review][Low] Hosts não são conferidos no comando sem aspas, ao contrário dos nomes: `psql -h aws-1.pooler.supa""base.com` passa. Aplicar `HOST_RES` também ao texto sem aspas e sem `\` [scripts/bmad/remote-db-guard.mjs:499]
-- [ ] [AI-Review][Low] O item "Bancos remotos" de "Limites das proteções" virou um bullet único de ~30 linhas, carregado em toda sessão e difícil de conferir contra o código. Dividir em "Bloqueia" e "Não cobre", um exemplo por item [CLAUDE.md]
+- [x] [AI-Review][Low] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (outras ferramentas de busca; não há arquivo a encontrar)
+- [x] [AI-Review][Low] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (hosts montados com aspas; sem URL remota local)
+- [x] [AI-Review][Low] [Obsoleto] resolvido pelo correct course 2026-12-01: sem credencial local (o bullet de ~30 linhas é trocado pelo texto curto, Task 10)
 
 ## Dev Notes
 
-### Conteúdo novo do CLAUDE.md (Camada 1)
+### Conteúdo do CLAUDE.md (Camada 1)
 
-Base: Proposta 1 do correct course de 2026-11-16, com os nomes de arquivo do correct course de 2026-11-17. O primeiro item de "Processo BMAD" muda (hoje diz "Sempre invocados pela ferramenta Skill", o que contradiz "Quem conduz"):
-
-```markdown
-- Criar story → `/bmad-bmm-create-story`. Implementar → `/bmad-bmm-dev-story`.
-  Revisar → `/bmad-bmm-code-review`. Mudar o rumo → `/bmad-bmm-correct-course`.
-  Sempre invocados de verdade (comando digitado pelo PO ou, com o sim dele, ferramenta Skill)
-  e seguidos pelo `workflow.xml`, nunca "imitando o formato".
-```
-
-Novas seções, logo depois de "Processo BMAD" e antes de "Git":
+"Processo BMAD" (1º item) e "Quem conduz" já estão no `CLAUDE.md` e **não mudam**. Só a seção "Bancos remotos" muda; texto exato (proposta 2026-12-01, 4.6):
 
 ```markdown
-## Quem conduz
-- O PO conduz o processo. O Claude nunca invoca um workflow ou agente BMAD, nem começa
-  a próxima etapa, por iniciativa própria: pergunta "posso assumir?" e espera o sim.
-  Aviso de estado ("voltou para review", "merge feito") não é pedido de execução.
-- Com um agente BMAD ativo, o Claude mantém a persona até o PO encerrar o agente.
-- O escopo de uma opção de workflow é o que o workflow diz; ampliar exige perguntar.
-
 ## Bancos remotos
-- O Claude nunca executa comandos contra staging ou produção, nem "só para testar" ou "só leitura":
-  `db:migrate -- --env staging|production`, `scripts/migrate.ts --env staging|production`,
-  clientes SQL ou CLI `supabase` apontando para os projetos remotos.
-- O Claude não lê nem altera `.env.migrate.staging`/`.env.migrate.production` (nem os nomes
-  antigos `.env.staging.local`/`.env.production.local`). Quem roda é o PO: o Claude passa o comando.
+- Operação em staging/produção (migration, reset, cópia de base) só pelo CI, com os secrets do repositório.
+  Não existe credencial de banco remoto na máquina local, e o Claude não cria nem busca uma
+  (`vercel env pull`, variáveis da Vercel pelo MCP, `supabase link`).
+- O Claude nunca executa comandos contra staging ou produção, nem "só para testar" ou "só leitura".
+  Se uma operação remota for necessária, o Claude descreve o workflow do CI para o PO disparar.
 ```
 
 ### Limites a documentar (AC 7)
 
-Acrescentar em "Limites das proteções" do `CLAUDE.md` (a frase de abertura passa de "três camadas (Story 1.14)" para "três camadas (Stories 1.14 e 1.15)" e cita os três hooks):
+Frase de abertura de "Limites das proteções" (só a parte dos hooks muda):
 
-- Bancos remotos: o hook reconhece o migrate remoto só quando o comando do trecho é um dos executores listados; nomes dos quatro arquivos e globs `.env*` em qualquer comando, inclusive em buscas (para procurar o texto, use `env\.migrate`); hosts `*.pooler.supabase.com`/`*.supabase.co`; `supabase link`/`--linked`/`--db-url`/`db push|pull|dump`. Não cobre: URL remota já exportada numa variável do shell, scripts que leem os arquivos por conta própria, `vercel env pull`, servidores MCP de banco, `Grep` sem `path`/`glob` que percorra a raiz (os arquivos estão no `.gitignore`).
-- Skill BMAD: o hook pede confirmação a cada invocação pela ferramenta Skill; o comando digitado pelo PO não passa por ele. Em `bypassPermissions`/`dontAsk`, bloqueia. Não vê o Claude "assumindo" uma etapa sem a Skill (ex.: seguir um `workflow.yaml` lido sem agente): a Camada 1 e o hook da 1.14 cobrem.
+```markdown
+As regras acima têm três camadas (Stories 1.14 e 1.15): este arquivo; os hooks `PreToolUse`
+(`.claude/settings.json` → `.claude/hooks/`): `bmad-story-guard.mjs`, que bloqueia escrita em
+stories e no `sprint-status.yaml` fora do workflow BMAD permitido, e `bmad-skill-guard.mjs`, que
+pede a confirmação do PO antes de o Claude invocar uma skill BMAD; o `permissions.deny` do
+`.claude/settings.json`; e o job de CI `bmad-process`.
+```
 
-No README, a tabela ganha uma linha por hook novo; a frase de limites continua apontando para o `CLAUDE.md`.
+O bullet "Bancos remotos" (hoje ~30 linhas) vira:
 
-### settings.json final
+```markdown
+- Bancos remotos: a proteção principal é não haver credencial local. O `permissions.deny` do
+  `.claude/settings.json` nega `supabase link`, `supabase db push|pull|dump`, `vercel env pull` e as
+  ferramentas do MCP da Vercel que leem variáveis; ele casa pelo começo do comando, então formas
+  indiretas (`npx supabase@x …`, prefixos como `sudo`/`env`) não são cobertas.
+```
+
+Os bullets do story-guard, do skill-guard e "Sem proteção de branch" ficam como estão. No README, a linha do `remote-db-guard` na tabela de "Processo BMAD e proteções" vira: `| Negação na sessão | `permissions.deny` em `.claude/settings.json` | Nega comandos e ferramentas que levam à credencial de banco remoto (`supabase link`, `supabase db push|pull|dump`, `vercel env pull`, variáveis da Vercel pelo MCP); migration em staging/produção só pelo CI |`; na célula da Instrução, "comandos em bancos remotos são do PO" vira "operação em bancos remotos só pelo CI".
+
+### permissions.deny (AC 3)
+
+Lista exata (o teste da Task 9 confere igualdade, sem ordem):
+
+```json
+"permissions": {
+  "deny": [
+    "Bash(supabase link *)",
+    "Bash(supabase db push *)",
+    "Bash(supabase db pull *)",
+    "Bash(supabase db dump *)",
+    "Bash(npx supabase link *)",
+    "Bash(npx supabase db push *)",
+    "Bash(npx supabase db pull *)",
+    "Bash(npx supabase db dump *)",
+    "Bash(vercel env pull *)",
+    "Bash(npx vercel env pull *)",
+    "mcp__plugin_vercel_vercel__get_project_env",
+    "mcp__plugin_vercel_vercel__filter_project_envs",
+    "mcp__plugin_vercel_vercel__get_shared_env_var"
+  ]
+}
+```
+
+Sintaxe (code.claude.com/docs/en/permissions, consultado em 2026-12-01):
+
+- `Bash(x *)`: o `*` casa qualquer texto, inclusive vazio (`Bash(ls *)` casa `ls` e `ls -la`); `Bash(x:*)` é equivalente. Regras `deny` valem para qualquer subcomando (`cd x && supabase link`, subshell, `$( … )`, corpo de `if`/`for`) e depois de `VAR=valor`, `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin` e `xargs` sem opções.
+- **Não** casam: `npx …` (runner; por isso as regras `npx supabase …`/`npx vercel …` explícitas), `env …`, `sh -c '…'`, caminho absoluto (`/usr/bin/…`), `npx supabase@2 …`. A doc chama essas regras de "not a security boundary"; a proteção principal é não haver credencial local.
+- MCP: nome da ferramenta sem parênteses (regra com parênteses é ignorada); servidor de plugin = `mcp__plugin_<plugin>_<servidor>__<ferramenta>`. Os três nomes acima são os do plugin `vercel` instalado nesta máquina (vistos na lista de ferramentas da sessão): leem variáveis de ambiente do projeto/time. `create_project_env`/`edit_project_env` (escrita) ficam de fora.
+- Precedência: `deny` > `ask` > `allow`; o `deny` vale em todos os modos, inclusive `bypassPermissions`, e independe do que um hook `PreToolUse` responder.
+- Efeito colateral aceito: `supabase db push --local` também é negado (o projeto não usa: migrations locais vão pelo `db:migrate`/drizzle). `supabase start|stop|status|db reset` (scripts `db:*`) passam.
+
+`.claude/settings.json` final (hooks do story-guard e do skill-guard iguais aos de hoje; sai a entrada do `remote-db-guard`):
 
 ```json
 {
+  "permissions": { "deny": [ "…lista acima…" ] },
   "hooks": {
     "PreToolUse": [
-      {
-        "matcher": "Write|Edit|MultiEdit|Bash",
-        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/bmad-story-guard.mjs"], "timeout": 10 }]
-      },
-      {
-        "matcher": "Bash|Read|Grep|Write|Edit|MultiEdit",
-        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/remote-db-guard.mjs"], "timeout": 10 }]
-      },
-      {
-        "matcher": "Skill",
-        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/bmad-skill-guard.mjs"], "timeout": 10 }]
-      }
+      { "matcher": "Write|Edit|MultiEdit|Bash", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/bmad-story-guard.mjs"], "timeout": 10 }] },
+      { "matcher": "Skill", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/bmad-skill-guard.mjs"], "timeout": 10 }] }
     ]
   }
 }
 ```
 
-Hooks separados (em vez de crescer o `bmad-story-guard`): cada um com uma responsabilidade, sem leitura de transcript nos novos, e os testes da 1.14 intactos. Quando hooks divergem, a precedência é `deny` > `ask` > `allow`.
+### Migrate só no CI (AC 2, Task 7)
+
+- Ordem em `scripts/migrate.ts`: `parseMigrateArgs` → **recusa do remoto fora do GitHub Actions** → `legacyEnvFilesError` → (local) leitura do `.env.local` → `resolveDatabaseUrl` → `checkTarget` → conexão. A recusa antes de tudo garante que o teste real da Task 12.2 não lê nem conecta em nada.
+- "GitHub Actions" = `isGithubActions(process.env)` (`GITHUB_ACTIONS === 'true'`), a função que já existe. `CI=true` sozinho não conta (caso real de 2026-11-16, já testado em `isGithubActions`).
+- Mensagem exata: `Migration cancelada: <env> só recebe migration pelo job deploy-migrations do CI (GitHub Actions). Para reaplicar, use "Re-run" do job no GitHub.` (`<env>` = `staging` ou `production`).
+- Remoto no CI: `resolveDatabaseUrl` usa só o `shellValue` (sem `fileValue`); a origem nas mensagens é `variável DATABASE_URL do CI` (`CI_SOURCE`). Continuam: 6543, `PROJECT_REFS`, refs divergentes, `--confirm-production`, `$` não checado na URL do CI.
+- `ENV_FILES`/`envFileFor`/`envFilePath`: só `local` (`.env.local`) — ou simplificar para uma constante, se o código ficar mais claro; o `drizzleKit*` usa `resolveDatabaseUrl` com `env: 'local'` e não pode mudar de comportamento.
+- `LEGACY_ENV_FILES` e `legacyEnvFilesError` ficam (o `next.config.ts` importa): a mensagem passa a pedir para **apagar** o arquivo (não há mais nome novo para onde renomear); `LEGACY_RENAMES` sai.
+- O CI (`deploy-migrations` em `.github/workflows/ci.yml`) **não muda**: já roda `npx tsx scripts/migrate.ts --env staging` e `--env production --confirm-production` com `DATABASE_URL` do secret, no GitHub Actions.
+
+### Remoção do guard (AC 5, Task 8)
+
+- O hook só deixa de valer quando a sessão recarrega os hooks: depois de mexer no `settings.json`, o PO revisa em `/hooks` (ou reinicia a sessão). Até lá, o guard antigo continua ativo e pode bloquear buscas recursivas que começam com `cd <caminho absoluto> &&` (ex.: `cd /home/…/caderninho && grep -rn x scripts`): rode o `grep` sem o `cd`, porque o diretório da sessão já é o projeto.
+- Commit e PR desta story citam `.env.migrate.*`: enquanto o guard estiver carregado, use `git commit -F <arquivo>` e `gh pr create --body-file <arquivo>` (arquivo no scratchpad, escrito com `Write`).
+
+### Documentação (AC 9, Task 11): arquitetura, 4.5a
+
+Tabela de "3 Ambientes Isolados" em `architecture.md`:
+
+```markdown
+| Ambiente | Conexão (`DATABASE_URL`) | Onde rodam as migrations |
+|---|---|---|
+| **Development** | Pooler local, porta **54329** (`postgresql://postgres.pooler-dev:postgres@127.0.0.1:54329/postgres`) | `npm run db:migrate` (lê `.env.local`) |
+| **Staging** | Pooler do projeto Supabase de staging, porta **6543** | Só no CI: job `deploy-migrations` (secret `STAGING_DATABASE_URL`) |
+| **Production** | Pooler do projeto Supabase de produção, porta **6543** | Só no CI: job `deploy-migrations` (secret `PRODUCTION_DATABASE_URL`) |
+```
+
+O parágrafo sobre `.env.migrate.*` e o bullet "Migrations: `npm run db:migrate -- --env <local|staging|production>`…" são substituídos por:
+
+```markdown
+- **Operação em banco remoto só pelo CI** (correct course 2026-12-01): migration, reset e cópia de base em
+  staging/produção rodam só no GitHub Actions, com a URL nos secrets do repositório. Nenhuma credencial de
+  banco remoto fica na máquina local; o `db:migrate` recusa `--env staging|production` fora do GitHub Actions.
+  Emergência: "Re-run" do job no GitHub.
+- `next.config.ts` e `db:migrate` recusam rodar com `.env.production.local`/`.env.staging.local` na raiz
+  (o Next carregaria esses arquivos no build local).
+- Migrations locais: `npm run db:migrate` (pooler local 54329; recusa 54322 e argumentos desconhecidos).
+```
+
+Os bullets "Nunca a conexão direta" e "Testar migrations do zero" ficam. As linhas da tabela de jobs (`app-container`, `reset-database`) e a linha Development com container são das Stories 1.16 e 3.5: **não** entram aqui.
+
+Nos demais docs, ao listar o que o `db:migrate` recusa, tirar o item que só existia pelo arquivo remoto (chave além do `DATABASE_URL`; a recusa de URL com `$` continua, para o `.env.local`) e acrescentar "staging/produção fora do GitHub Actions". `.env.example` não muda (só tem o local).
 
 ### Contrato do hook (code.claude.com/docs/en/hooks, consultado em 2026-11-17)
 
@@ -210,7 +314,7 @@ O épico deixou para o `create-story` decidir como reconhecer "comando `/bmad-�
 - Como o comando digitado nunca passa pelo hook de Skill, **toda** chamada da Skill vista pelo hook é iniciativa do Claude. Resta distinguir "confirmação explícita" no texto livre ("sim, troca a base para staging e roda o code review", "pode", "1"), o que é heurística frágil: falso positivo libera, falso negativo trava sem saída (o Claude pergunta, o PO diz "sim", e a Skill continua bloqueada).
 - O `ask` transforma a confirmação em um clique do PO na janela nativa: determinístico, sem ler o transcript, cobre o caso real (o PO veria a janela e recusaria). Custo: quando o PO já pediu em texto, confirma mais uma vez.
 
-### Detecção no `Bash` (Task 1)
+### Detecção no `Bash` (Task 1, histórico: removida pela Task 8)
 
 - Dividir por trecho com o `SEGMENT_SPLIT` da 1.14 (exportar; não duplicar). Tokens por espaço e `unquote` por token (`"npm` → `npm`), como em `writeDestinations`.
 - Comando do trecho: primeiro token depois de pular `NOME=valor` (regex `^[A-Za-z_][A-Za-z0-9_]*=`); comparar o **basename** com a lista de executores do AC 2(a). `cd` não importa aqui: o nome do arquivo basta.
@@ -220,13 +324,14 @@ O épico deixou para o `create-story` decidir como reconhecer "comando `/bmad-�
 - **Atenção ao heredoc:** `\n` divide trechos, então uma linha `npx tsx scripts/migrate.ts --env staging` dentro de um heredoc é tratada como execução. Para criar fixtures e testes com esses textos, use a ferramenta `Write`, nunca `cat <<EOF`/`python3 - <<EOF` (a 1.14 já tropeçou em heredoc na Task 6.2).
 - **Atenção ao commit e à PR desta story:** a mensagem e a descrição vão citar `.env.migrate.*` e hosts. Com o hook ativo, `git commit -m "…"` e `gh pr create --body "…"` com esses textos são bloqueados (as regras (b) e (c) valem para o comando inteiro). Escrever o texto num arquivo do scratchpad com `Write` e usar `git commit -F <arquivo>` / `gh pr create --body-file <arquivo>`. Pelo mesmo motivo, `git check-ignore .env.migrate.staging` é bloqueado: conferir o `.gitignore` com outro nome do padrão (ex.: `git check-ignore -v .env.migrate.x`).
 
-### Arquitetura e padrões a seguir
+### Arquitetura e padrões a seguir (escopo reduzido)
 
-- **TDD obrigatório** (project-context, Testing Rules): teste antes, vermelho registrado, depois implementação.
-- Lógica pura em `scripts/bmad/*.mjs`, entrypoint fino em `.claude/hooks/*.mjs`, testes `.ts` co-localizados importando o `.mjs` (`allowJs`), como na 1.14. Se o import gerar erro de tipos, criar `.d.mts` em vez de desligar checagens.
-- **Sem segredos em log:** as mensagens dos hooks citam o motivo (ex.: "cita .env.migrate.staging", "host remoto do Supabase"), **nunca** o comando inteiro (pode conter a URL com senha, como no caso real).
-- `ESLint` cobre `scripts/` e `.claude/hooks/`. Mensagens e documentação em português.
-- Nada muda em `scripts/migrate.ts`, `scripts/lib/migrate-env.ts`, no CI (`deploy-migrations` roda no GitHub Actions, onde não há hook) nem em `.claude/commands/`. `.claude/settings.local.json` (pessoal) não é versionado nem alterado.
+- **TDD obrigatório** (project-context, Testing Rules): teste antes, vermelho registrado no Debug Log, depois implementação. Vale para a Task 7 (`migrate-env.test.ts`) e a Task 9 (teste do `settings.json`).
+- `scripts/lib/migrate-env.ts` continua **sem I/O** (funções puras; quem lê `process.env` e arquivos é o `scripts/migrate.ts`). A função nova recebe o `processEnv` por parâmetro, como `isGithubActions`.
+- **Sem segredos em log:** mensagens citam ambiente, host e porta, nunca a URL (`describeTarget` já faz isso).
+- Mensagens e documentação em português. `ESLint` cobre `scripts/` e `.claude/hooks/`.
+- Não mudam: `.github/workflows/ci.yml`, `drizzle.config.ts`, `next.config.ts` (só a mensagem que vem do `legacyEnvFilesError`), `.claude/commands/`, os hooks `bmad-story-guard`/`bmad-skill-guard`. `.claude/settings.local.json` (pessoal) não é versionado nem alterado.
+- Fora do escopo (Stories 1.16 e 3.5): app em container, versão do Node, jobs `app-container`/`reset-database`. Fora do escopo do Claude: apagar ou conferir os `.env.migrate.*` da máquina (ações P1/P2 do PO; o Claude não lê esses arquivos).
 
 ### Aprendizados da Story 1.14 (anterior)
 
@@ -236,7 +341,19 @@ O épico deixou para o `create-story` decidir como reconhecer "comando `/bmad-�
 - Dogfooding: rodar o próprio `check-story-process` nesta story antes do `review` (a 1.14 descobriu um falso positivo assim).
 - Fixtures sintéticas: nunca copiar trechos do transcript real (dados privados). Esta story não precisa de fixture de transcript: os hooks novos não leem o transcript.
 
-### Git intelligence
+### Aprendizados das 5 rodadas de code review desta story (2026-11-17)
+
+- Lista de bloqueio sobre o texto do shell não converge: cada rodada achou formas novas (subshell, chaves, globs, `rg -g`, nomes gerados em tempo de execução). Por isso o escopo reduzido protege na origem; **não** reintroduzir análise de shell para compensar os limites do `deny` (eles ficam documentados).
+- Testes reais na sessão só com comandos inofensivos se a proteção falhar (padrão mantido na Task 12.2).
+- Hooks e permissões são carregados no início da sessão: depois de mudar o `settings.json`, o PO revisa em `/hooks`/`/permissions` antes do teste real.
+- Commitar e conferir o CI depois de cada leva de mudanças (follow-ups das rodadas 2 e 4 pediram isso); o job `migrations` já falhou uma vez por infraestrutura (`Data limit exceeded` no registro de imagens): refazer o job antes de investigar o código.
+
+### Git intelligence (2026-12-01)
+
+- Branch `feat/1-15-pedir-permissao-e-proteger-bancos-remotos`, PR #54 aberta para `staging`. Últimos commits: `49ed2ca` (5ª rodada e HALT), `41ab85f`, `fdd5684` (follow-ups 3ª/4ª), `b16acb7`, `be7c0bb`. `staging` ainda em `2152903` (1.13).
+- Mudanças do correct course (ainda não commitadas na branch quando esta story foi ajustada): `epics.md`, `sprint-status.yaml`, `sprint-change-proposal-2026-12-01.md`. Entram na PR #54 junto com esta story.
+
+### Git intelligence (2026-11-17, histórico)
 
 - Últimos commits em `main`/`staging`: `2152903` Story 1.13 (#51, migrate por ambiente, `.env.migrate.*`), `4d347f2` Story 1.14 (#53, hook e `bmad-process`), `5a68463` correct course do desvio (#52). Padrão: português, prefixo convencional (`feat:`, `fix:`, `docs:`, `ci:`), **sem** `Co-Authored-By` e PR **sem** "Generated with Claude Code" (preferência do PO).
 - Branch atual: `feat/1-15-pedir-permissao-e-proteger-bancos-remotos`, a partir de `staging` com a 1.13 e a 1.14. PR para `staging`.
@@ -244,12 +361,20 @@ O épico deixou para o `create-story` decidir como reconhecer "comando `/bmad-�
 
 ### Project Structure Notes
 
-- Novos: `scripts/bmad/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.test.ts`, `scripts/bmad/skill-guard.mjs`, `scripts/bmad/skill-guard.test.ts`, `.claude/hooks/remote-db-guard.mjs`, `.claude/hooks/bmad-skill-guard.mjs`, teste de integração dos entrypoints (ex.: `scripts/bmad/guard-hooks.test.ts`).
-- Alterados: `scripts/bmad/story-guard.mjs` (só `export` de `SEGMENT_SPLIT` e `unquote`), `.claude/settings.json`, `CLAUDE.md`, `README.md`, `_bmad-output/project-context.md`.
-- `epics.md` não muda: a regra de processo e a Story 1.15 já foram registradas pelo correct course (Proposta 2).
+- Escopo reduzido (2026-12-01):
+  - Removidos: `.claude/hooks/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.test.ts`.
+  - Alterados: `scripts/lib/migrate-env.ts`, `scripts/lib/migrate-env.test.ts`, `scripts/lib/next-env-files.test.ts`, `scripts/migrate.ts`, `scripts/bmad/guard-hooks.test.ts`, `scripts/bmad/story-guard.mjs` (Decisão 2), `.claude/settings.json`, `CLAUDE.md`, `README.md`, `docs/deploy-producao.md`, `_bmad-output/project-context.md`, `_bmad-output/planning-artifacts/architecture.md`, `.gitignore`.
+  - Ficam: `.claude/hooks/bmad-skill-guard.mjs`, `scripts/bmad/skill-guard.mjs`, `scripts/bmad/skill-guard.test.ts`, os arquivos da 1.14.
+- `epics.md` e `sprint-status.yaml` não mudam nesta story: já foram ajustados pelo correct course de 2026-12-01.
+- Versão de 2026-11-17 (histórico): novos `remote-db-guard`/`skill-guard` e entrypoints; `story-guard.mjs` passou a exportar `SEGMENT_SPLIT` e `unquote`.
 
 ### References
 
+- [Source: _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-01.md#4.2, #4.5, #4.6, #4.8]
+- [Source: _bmad-output/planning-artifacts/epics.md#Story-1.15] (ACs ajustados em 2026-12-01) e #Story-1.13 (correção)
+- [Source: scripts/lib/migrate-env.ts] (`isGithubActions`, `resolveDatabaseUrl`, `checkTarget`, `LEGACY_ENV_FILES`, `ENV_FILES`)
+- [Source: .github/workflows/ci.yml#deploy-migrations]
+- [Source: code.claude.com/docs/en/permissions] (sintaxe de `Bash(…)`, regras de MCP, wrappers ignorados, `deny` em `bypassPermissions`; consultado em 2026-12-01)
 - [Source: _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-16.md#Proposta-1]
 - [Source: _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-17.md#4.6]
 - [Source: _bmad-output/planning-artifacts/epics.md#Story-1.15] e "Regras de Processo"
@@ -259,6 +384,15 @@ O épico deixou para o `create-story` decidir como reconhecer "comando `/bmad-�
 - [Source: code.claude.com/docs/en/hooks] (PreToolUse decision control, `ask` no modo auto, Skill e `/skillname`; consultado em 2026-11-17)
 
 ## Decisões do PO na criação (a confirmar)
+
+### Escopo reduzido (create-story de 2026-12-01)
+
+1. **Lista do `permissions.deny` (AC 3):** a lista de Dev Notes inclui, além do texto da proposta, as variantes `npx supabase …` e `npx vercel …` (o `deny` não atravessa `npx`, e o `supabase` do projeto é dependência local, chamada por `npx`). MCP da Vercel: só as 3 ferramentas que **leem** variáveis (`get_project_env`, `filter_project_envs`, `get_shared_env_var`).
+2. **`story-guard.mjs` (Task 8.3):** voltar `SEGMENT_SPLIT` e `unquote` a não exportados, como antes da 1.15 (só o guard removido os importava). Alternativa: deixar os `export` (sem efeito).
+3. **Sem `Read(...)` no `deny`:** a proposta protege na origem (os arquivos deixam de existir, P1/P2); um `Read(./.env.migrate.*)` seria lista de bloqueio para um arquivo que não deve existir.
+4. **Opcional, fora do texto da proposta:** incluir `.env.migrate.staging`/`.env.migrate.production` na recusa do `next.config.ts`/`db:migrate` (como os nomes antigos), com a mensagem "apague". Torna a P1 verificável pelo próprio app, mas faz o `next build`/`npm run dev` do PO falhar até ele apagar os arquivos. **Recomendação: não incluir** (a P1 é do PO antes do merge, e a story fica no escopo aprovado), salvo pedido do PO. **Decisão do PO (2026-12-01, no create-story): não incluir.**
+
+### Versão de 2026-11-17 (confirmadas pelo PO; 2, 3 e 4 superadas pelo correct course de 2026-12-01)
 
 1. **Critério da Skill (AC 4):** em vez de interpretar a última mensagem do PO, o hook pede a confirmação nativa (`ask`) em toda Skill BMAD chamada pelo Claude; em `bypassPermissions`/`dontAsk`, bloqueia. Motivo na seção "Por que `ask`".
 2. **Ferramentas de arquivo (AC 3):** o épico fala só do `Bash`; o `Read` do `.env.migrate.*` expõe a mesma URL. Incluídos `Read`, `Grep`, `Write`, `Edit`, `MultiEdit`.
@@ -334,6 +468,7 @@ Claude Opus 5.5 (claude-opus-5-5)
   - ✅ Resolved review finding [Low]: limite do `cd` reescrito no `CLAUDE.md` ("busca recursiva depois de um `cd` para fora do projeto, que o hook não acompanha", com os dois exemplos); teste fixa `cd / && grep -rn … home/x/caderninho`.
 - 2026-11-17 (dev-story, follow-ups da 5ª rodada do code review):
   - ✅ Resolved review finding [Medium]: proposta levada ao PO. Decisão do PO: **correct course antes** dos demais follow-ups da 5ª rodada (`/bmad-bmm-correct-course`, a ser invocado pelo PO), porque um controle no nível do sistema (arquivos `.env.migrate.*` fora da pasta do repositório ou sandbox do Claude Code) pode mudar o que vale a pena corrigir no hook. O dev-story parou (HALT) com os outros 6 itens da 5ª rodada pendentes; nenhum código foi alterado.
+- 2026-12-01 (create-story, escopo reduzido): Ultimate context engine analysis completed - comprehensive developer guide created. Aplicada a 4.2 do correct course de 2026-12-01 (comando `/bmad-bmm-create-story 1-15` digitado pelo PO): ACs 1, 2, 3, 5, 6, 7, 8 reescritos e AC 9 novo; Tasks 7–12 novas; os 6 follow-ups abertos da 5ª rodada fechados como obsoletos; decisões de criação do escopo reduzido listadas para o PO confirmar. Status continua `in-progress` (4.2).
 
 ### File List
 
@@ -365,3 +500,6 @@ Claude Opus 5.5 (claude-opus-5-5)
 - 2026-11-17: Code review, 4ª rodada (`/bmad-bmm-code-review 1-15`, comando do PO): 2 High, 2 Medium, 3 Low; o PO escolheu criar action items ("Review Follow-ups (AI)", 4ª rodada). Status → in-progress.
 - 2026-11-17: Addressed code review findings - 7 items resolved (Date: 2026-11-17). `dev-story` (comando do PO), 4ª rodada: globs do `rg -g|--glob|--iglob` e da ferramenta `Grep` com a semântica do ripgrep, limite de 1000 alternativas na expansão de chaves, `git grep --no-index`/`--untracked --no-exclude-standard`, `dotglob`/`GLOBIGNORE`/`globdots` bloqueados, com TDD; limites do `CLAUDE.md` (`Grep` sem `glob`, `cd` para fora do projeto); commit, push e CI da PR #54 conferido de novo. Status → review.
 - 2026-11-17: Code review, 5ª rodada (`/bmad-bmm-code-review 1-15`, comando do PO): 1 High, 3 Medium, 3 Low; o PO escolheu criar action items ("Review Follow-ups (AI)", 5ª rodada). Status → in-progress.
+- 2026-11-17: `dev-story` (comando do PO), 5ª rodada: item "Abordagem no limite" levado ao PO; HALT para correct course.
+- 2026-12-01: Correct course (`sprint-change-proposal-2026-12-01.md`, aprovado pelo PO): migrate remoto só no CI, `remote-db-guard` trocado por `permissions.deny`, Story 1.16 nova.
+- 2026-12-01: Escopo reduzido aplicado pelo `create-story` (comando do PO): ACs, Tasks 7–12, Dev Notes e decisões de criação; 6 follow-ups da 5ª rodada fechados como obsoletos. Status continua in-progress.
