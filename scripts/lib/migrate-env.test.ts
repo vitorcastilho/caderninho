@@ -7,10 +7,10 @@ import {
   checkTarget,
   resolveDatabaseUrl,
   databaseUrlFromEnvFile,
-  checkEnvFileKeys,
   legacyEnvFilesError,
   LEGACY_ENV_FILES,
   isGithubActions,
+  checkRemoteMigrateAllowed,
   drizzleKitDatabaseUrl,
   drizzleKitCredentials,
   projectRefFromUrl,
@@ -23,8 +23,9 @@ const STAGING_REF = PROJECT_REFS.staging;
 const PRODUCTION_REF = PROJECT_REFS.production;
 const POOLER_HOST = 'aws-1-us-east-1.pooler.supabase.com';
 
-// Story 1.13 — `db:migrate` escolhe o banco pelo ambiente (arquivo .env do
-// ambiente), nunca por URL colada no terminal, e recusa destinos perigosos.
+// Story 1.13 — `db:migrate` escolhe o banco pelo ambiente (local: .env.local;
+// staging/produção: só a variável do job no CI, Story 1.15), nunca por URL
+// colada no terminal, e recusa destinos perigosos.
 describe('parseMigrateArgs', () => {
   it('sem argumentos usa o ambiente local (compatível com o uso atual)', () => {
     expect(parseMigrateArgs([])).toEqual({ env: 'local', confirmProduction: false });
@@ -77,28 +78,58 @@ describe('parseMigrateArgs — combinações ambíguas (5ª rodada)', () => {
   });
 });
 
+// Story 1.15 (correct course 2026-12-01): staging e produção só recebem
+// migration pelo job `deploy-migrations` do GitHub Actions. Não existe
+// credencial de banco remoto na máquina local, e o script recusa antes de ler
+// qualquer arquivo ou conectar.
+describe('checkRemoteMigrateAllowed', () => {
+  const ciMessage = (env: string) =>
+    `${env} só recebe migration pelo job deploy-migrations do CI (GitHub Actions). Para reaplicar, use "Re-run" do job no GitHub.`;
+
+  it('recusa staging e produção fora do GitHub Actions, com a mensagem do job e do "Re-run"', () => {
+    expect(checkRemoteMigrateAllowed('staging', {})).toEqual({ ok: false, reason: ciMessage('staging') });
+    expect(checkRemoteMigrateAllowed('production', {})).toEqual({ ok: false, reason: ciMessage('production') });
+  });
+
+  it('caso real de 2026-11-16: CI=true e DATABASE_URL no shell não liberam staging', () => {
+    const shell = { CI: 'true', DATABASE_URL: `postgresql://postgres.${STAGING_REF}:senha@${POOLER_HOST}:6543/postgres` };
+
+    expect(checkRemoteMigrateAllowed('staging', shell)).toEqual({ ok: false, reason: ciMessage('staging') });
+  });
+
+  it('GITHUB_ACTIONS diferente de "true" não libera', () => {
+    expect(checkRemoteMigrateAllowed('production', { GITHUB_ACTIONS: '1' }).ok).toBe(false);
+    expect(checkRemoteMigrateAllowed('production', { GITHUB_ACTIONS: '' }).ok).toBe(false);
+  });
+
+  it('a mensagem nunca repete a URL do shell', () => {
+    const result = checkRemoteMigrateAllowed('staging', { DATABASE_URL: 'postgresql://u:SuperSecreta@h:6543/postgres' });
+
+    expect(!result.ok && result.reason).not.toContain('SuperSecreta');
+  });
+
+  it('libera staging e produção no GitHub Actions', () => {
+    expect(checkRemoteMigrateAllowed('staging', { GITHUB_ACTIONS: 'true' })).toEqual({ ok: true });
+    expect(checkRemoteMigrateAllowed('production', { GITHUB_ACTIONS: 'true', CI: 'true' })).toEqual({ ok: true });
+  });
+
+  it('local sempre liberado (dentro e fora do CI)', () => {
+    expect(checkRemoteMigrateAllowed('local', {})).toEqual({ ok: true });
+    expect(checkRemoteMigrateAllowed('local', { GITHUB_ACTIONS: 'true' })).toEqual({ ok: true });
+  });
+});
+
 describe('envFilePath', () => {
-  it('monta o caminho do arquivo do ambiente a partir da raiz do repositório (não do diretório atual)', () => {
-    expect(envFilePath('local', '/repo')).toBe('/repo/.env.local');
-    expect(envFilePath('production', '/repo')).toBe('/repo/.env.migrate.production');
+  it('monta o caminho do .env.local a partir da raiz do repositório (não do diretório atual)', () => {
+    expect(envFilePath('/repo')).toBe('/repo/.env.local');
   });
 });
 
 describe('envFileFor', () => {
-  it('mapeia cada ambiente para o seu arquivo', () => {
+  it('só o local tem arquivo: staging e produção não têm arquivo local (só a variável do CI)', () => {
     expect(envFileFor('local')).toBe('.env.local');
-    expect(envFileFor('staging')).toBe('.env.migrate.staging');
-    expect(envFileFor('production')).toBe('.env.migrate.production');
-  });
-
-  // Correct course 2026-11-17: o Next carrega `.env.production.local` (e
-  // `.env.{modo}`/`.env.{modo}.local`) em todo `next build`/`next start`; o
-  // arquivo da migration remota não pode ter um nome que o Next leia.
-  it('staging e produção não usam nomes que o Next carrega (.env.{modo}[.local])', () => {
-    for (const env of ['staging', 'production'] as const) {
-      expect(envFileFor(env)).not.toMatch(/^\.env\.(production|development|test|staging)(\.local)?$/);
-      expect(envFileFor(env)).toMatch(/^\.env\.migrate\./);
-    }
+    expect(envFileFor('staging')).toBeUndefined();
+    expect(envFileFor('production')).toBeUndefined();
   });
 });
 
@@ -125,40 +156,54 @@ describe('resolveDatabaseUrl', () => {
   const FILE_URL = 'postgresql://u:p@arquivo.example.com:6543/postgres';
   const SHELL_URL = 'postgresql://u:p@shell.example.com:6543/postgres';
 
-  it('fora do CI usa o DATABASE_URL do arquivo do ambiente, mesmo com outro no shell', () => {
-    expect(resolveDatabaseUrl({ env: 'staging', fileValue: FILE_URL, shellValue: SHELL_URL, isCi: false })).toEqual({
+  it('local fora do CI usa o DATABASE_URL do .env.local, mesmo com outro no shell', () => {
+    expect(resolveDatabaseUrl({ env: 'local', fileValue: FILE_URL, shellValue: SHELL_URL, isCi: false })).toEqual({
       ok: true,
       url: FILE_URL,
-      source: '.env.migrate.staging',
+      source: '.env.local',
     });
   });
 
-  it('fora do CI recusa usar o DATABASE_URL do shell quando falta o arquivo (ou o valor nele)', () => {
-    const result = resolveDatabaseUrl({ env: 'staging', fileValue: undefined, shellValue: SHELL_URL, isCi: false });
+  it('local fora do CI recusa usar o DATABASE_URL do shell quando falta o .env.local (ou o valor nele)', () => {
+    const result = resolveDatabaseUrl({ env: 'local', fileValue: undefined, shellValue: SHELL_URL, isCi: false });
 
     expect(result.ok).toBe(false);
-    expect(!result.ok && result.reason).toMatch(/DATABASE_URL não definido em \.env\.migrate\.staging/);
+    expect(!result.ok && result.reason).toMatch(/DATABASE_URL não definido em \.env\.local/);
   });
 
-  it('no CI (sem arquivo) usa o DATABASE_URL da variável do job', () => {
+  it('local no CI: o .env.local, se existir, ainda prevalece; sem ele, a variável do job', () => {
+    const withFile = resolveDatabaseUrl({ env: 'local', fileValue: FILE_URL, shellValue: SHELL_URL, isCi: true });
+    const withoutFile = resolveDatabaseUrl({ env: 'local', fileValue: undefined, shellValue: SHELL_URL, isCi: true });
+
+    expect(withFile.ok && withFile.url).toBe(FILE_URL);
+    expect(withoutFile).toEqual({ ok: true, url: SHELL_URL, source: 'variável DATABASE_URL do CI' });
+  });
+
+  it('staging/produção no CI usam só a variável do job (não há arquivo remoto)', () => {
     expect(resolveDatabaseUrl({ env: 'production', fileValue: undefined, shellValue: SHELL_URL, isCi: true })).toEqual({
+      ok: true,
+      url: SHELL_URL,
+      source: 'variável DATABASE_URL do CI',
+    });
+    expect(resolveDatabaseUrl({ env: 'staging', fileValue: FILE_URL, shellValue: SHELL_URL, isCi: true })).toEqual({
       ok: true,
       url: SHELL_URL,
       source: 'variável DATABASE_URL do CI',
     });
   });
 
-  it('no CI o arquivo do ambiente, se existir, ainda prevalece', () => {
-    const result = resolveDatabaseUrl({ env: 'local', fileValue: FILE_URL, shellValue: SHELL_URL, isCi: true });
+  it('staging/produção fora do CI nunca resolvem URL (nem do shell, nem de arquivo)', () => {
+    const result = resolveDatabaseUrl({ env: 'staging', fileValue: FILE_URL, shellValue: SHELL_URL, isCi: false });
 
-    expect(result.ok && result.url).toBe(FILE_URL);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.reason).toMatch(/deploy-migrations/);
   });
 
-  it('no CI sem arquivo nem variável, diz o que falta', () => {
+  it('no CI sem a variável, diz o que falta', () => {
     const result = resolveDatabaseUrl({ env: 'staging', fileValue: undefined, shellValue: '', isCi: true });
 
     expect(result.ok).toBe(false);
-    expect(!result.ok && result.reason).toMatch(/DATABASE_URL não definido/);
+    expect(!result.ok && result.reason).toMatch(/DATABASE_URL não definido na variável DATABASE_URL do CI/);
   });
 });
 
@@ -189,54 +234,24 @@ describe('legacyEnvFilesError', () => {
     expect(legacyEnvFilesError([])).toBeUndefined();
   });
 
-  it('com arquivo antigo, cita o nome e o nome novo para renomear', () => {
+  // Correct course 2026-12-01: não há mais nome novo para onde renomear — a
+  // credencial de banco remoto não fica na máquina local.
+  it('com arquivo antigo, cita o nome e pede para apagar (sem sugerir outro arquivo local)', () => {
     const message = legacyEnvFilesError(['.env.production.local']);
 
     expect(message).toContain('.env.production.local');
-    expect(message).toContain('.env.migrate.production');
-    expect(message).not.toContain('.env.migrate.staging');
+    expect(message).toMatch(/[Aa]pague/);
+    expect(message).toMatch(/só pelo CI/);
+    expect(message).not.toMatch(/env\.migrate/);
+    expect(message).not.toMatch(/[Rr]enomeie/);
+    expect(message).not.toContain('.env.staging.local');
   });
 
   it('com os dois arquivos antigos, cita os dois', () => {
     const message = legacyEnvFilesError([...LEGACY_ENV_FILES]);
 
-    expect(message).toContain('.env.staging.local → .env.migrate.staging');
-    expect(message).toContain('.env.production.local → .env.migrate.production');
-  });
-});
-
-// 7ª rodada (AC 2): os arquivos de migration remota têm só o DATABASE_URL —
-// garantido pelo código, não só pela documentação.
-describe('checkEnvFileKeys', () => {
-  const URL_LINE = `DATABASE_URL=postgresql://postgres.${STAGING_REF}:p@${POOLER_HOST}:6543/postgres\n`;
-
-  it('aceita arquivo de staging/produção só com o DATABASE_URL (comentários e linhas vazias permitidos)', () => {
-    expect(checkEnvFileKeys('staging', `# staging\n\n${URL_LINE}`)).toEqual({ ok: true });
-    expect(checkEnvFileKeys('production', URL_LINE)).toEqual({ ok: true });
-  });
-
-  it('recusa staging/produção com outras chaves e cita só os nomes (nunca os valores)', () => {
-    const content = `${URL_LINE}BETTER_AUTH_SECRET=segredo-de-verdade\nGOOGLE_CLIENT_SECRET=outro-segredo\n`;
-
-    for (const env of ['staging', 'production'] as const) {
-      const result = checkEnvFileKeys(env, content);
-
-      expect(result.ok).toBe(false);
-      const reason = !result.ok ? result.reason : '';
-      expect(reason).toContain(envFileFor(env));
-      expect(reason).toContain('BETTER_AUTH_SECRET');
-      expect(reason).toContain('GOOGLE_CLIENT_SECRET');
-      expect(reason).not.toContain('segredo-de-verdade');
-      expect(reason).not.toContain('outro-segredo');
-    }
-  });
-
-  it('no local não restringe: o .env.local é o arquivo do app inteiro', () => {
-    expect(checkEnvFileKeys('local', `${URL_LINE}BETTER_AUTH_SECRET=x\n`)).toEqual({ ok: true });
-  });
-
-  it('sem arquivo (CI, URL do secret) não há o que conferir', () => {
-    expect(checkEnvFileKeys('production', undefined)).toEqual({ ok: true });
+    expect(message).toContain('.env.staging.local');
+    expect(message).toContain('.env.production.local');
   });
 });
 
@@ -367,15 +382,17 @@ describe('checkTarget', () => {
     expect(result.ok).toBe(false);
   });
 
-  it('sem origem explícita, cita o arquivo de migration do ambiente (.env.migrate.*)', () => {
+  it('sem origem explícita, staging/produção citam a variável do CI (não há arquivo remoto) e o local, o .env.local', () => {
     const staging = checkTarget({ env: 'staging', confirmProduction: false }, STAGING_5432);
     const production = checkTarget(
       { env: 'production', confirmProduction: true },
       `postgresql://postgres.${PRODUCTION_REF}:p@${POOLER_HOST}:5432/postgres`,
     );
+    const local = checkTarget({ env: 'local', confirmProduction: false }, 'postgresql://p:p@127.0.0.1:54322/postgres');
 
-    expect(!staging.ok && staging.reason).toMatch(/\.env\.migrate\.staging/);
-    expect(!production.ok && production.reason).toMatch(/\.env\.migrate\.production/);
+    expect(!staging.ok && staging.reason).toMatch(/variável DATABASE_URL do CI/);
+    expect(!production.ok && production.reason).toMatch(/variável DATABASE_URL do CI/);
+    expect(!local.ok && local.reason).toMatch(/\.env\.local/);
   });
 
   it('cita a origem da URL na mensagem de erro', () => {
@@ -490,15 +507,10 @@ describe('checkTarget', () => {
     ).toEqual({ ok: true });
   });
 
-  it('recusa "$" na URL do arquivo de migration remota, sem citar o .env.local', () => {
-    const result = checkTarget(
-      { env: 'staging', confirmProduction: false },
-      `postgresql://postgres.${STAGING_REF}:a$b@${POOLER_HOST}:6543/postgres`,
-    );
-
-    expect(result.ok).toBe(false);
-    expect(!result.ok && result.reason).toMatch(/\.env\.migrate\.staging/);
-    expect(!result.ok && result.reason).toMatch(/%24/);
+  it('sem origem explícita, staging aceita "$" na URL (a URL remota só vem da variável do CI)', () => {
+    expect(
+      checkTarget({ env: 'staging', confirmProduction: false }, `postgresql://postgres.${STAGING_REF}:a$b@${POOLER_HOST}:6543/postgres`),
+    ).toEqual({ ok: true });
   });
 
   it('aceita "$" codificado como %24 na senha', () => {

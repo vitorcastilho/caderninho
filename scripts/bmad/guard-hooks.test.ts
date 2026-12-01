@@ -4,11 +4,11 @@ import { join } from 'node:path';
 
 import { describe, it, expect } from 'vitest';
 
-// Story 1.15 — integração dos entrypoints `.claude/hooks/remote-db-guard.mjs` e
-// `.claude/hooks/bmad-skill-guard.mjs`: recebem o JSON do PreToolUse no stdin.
+// Story 1.15 — integração do entrypoint `.claude/hooks/bmad-skill-guard.mjs`
+// (recebe o JSON do PreToolUse no stdin) e conferência do `.claude/settings.json`.
+// O `remote-db-guard` saiu no correct course de 2026-12-01: bancos remotos são
+// protegidos na origem (migrate remoto só no CI) e pelo `permissions.deny`.
 const HOOKS = join(process.cwd(), '.claude', 'hooks');
-const REAL_CASE =
-  'CI=true DATABASE_URL=postgresql://postgres.ref:senha@aws-1-us-east-2.pooler.supabase.com:6543/postgres npx tsx scripts/migrate.ts --env staging';
 
 function runHook(file: string, input: unknown) {
   const result = spawnSync('node', [join(HOOKS, file)], {
@@ -17,36 +17,6 @@ function runHook(file: string, input: unknown) {
   });
   return { code: result.status, stderr: result.stderr, stdout: result.stdout };
 }
-
-describe('hook remote-db-guard (entrypoint)', () => {
-  const run = (input: unknown) => runHook('remote-db-guard.mjs', input);
-
-  it('bloqueia o caso real do migrate com exit 2 e motivo no stderr, sem repetir a URL', () => {
-    const r = run({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: REAL_CASE }, permission_mode: 'auto' });
-    expect(r.code).toBe(2);
-    expect(r.stderr).toContain('Comandos em bancos remotos são do PO');
-    expect(r.stderr).toContain('Passe o comando para o PO rodar.');
-    expect(r.stderr).not.toContain('senha');
-    expect(r.stdout).toBe('');
-  });
-
-  it('bloqueia Read do arquivo de produção', () => {
-    const r = run({ tool_name: 'Read', tool_input: { file_path: '/repo/.env.migrate.production' } });
-    expect(r.code).toBe(2);
-  });
-
-  it('comando comum passa com exit 0 e sem saída', () => {
-    const r = run({ tool_name: 'Bash', tool_input: { command: 'npm run db:status' } });
-    expect(r).toEqual({ code: 0, stderr: '', stdout: '' });
-  });
-
-  it('entrada inválida: bloqueia se citar algo protegido; senão passa (AC 6)', () => {
-    expect(run('{"command": "cat .env.migrate.staging"').code).toBe(2);
-    expect(run('{"command": "npx tsx scripts/migrate.ts --env production').code).toBe(2);
-    expect(run('{"command": "npm run lint"').code).toBe(0);
-    expect(run('').code).toBe(0);
-  });
-});
 
 describe('hook bmad-skill-guard (entrypoint)', () => {
   const run = (input: unknown) => runHook('bmad-skill-guard.mjs', input);
@@ -89,9 +59,8 @@ describe('.claude/settings.json', () => {
     settings.hooks.PreToolUse;
   const find = (file: string) => entries.find((e) => e.hooks.some((h) => h.args.some((a) => a.endsWith(file))));
 
-  it('mantém o hook da 1.14 e registra os dois novos com node e timeout explícito', () => {
+  it('mantém o hook da 1.14 e o skill-guard, com node e timeout explícito', () => {
     expect(find('bmad-story-guard.mjs')?.matcher).toBe('Write|Edit|MultiEdit|Bash');
-    expect(find('remote-db-guard.mjs')?.matcher).toBe('Bash|Read|Grep|Write|Edit|MultiEdit');
     expect(find('bmad-skill-guard.mjs')?.matcher).toBe('Skill');
     for (const entry of entries) {
       for (const hook of entry.hooks) {
@@ -99,5 +68,33 @@ describe('.claude/settings.json', () => {
         expect(hook.timeout).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('não registra mais o remote-db-guard (removido no correct course 2026-12-01)', () => {
+    expect(find('remote-db-guard.mjs')).toBeUndefined();
+    expect(entries).toHaveLength(2);
+  });
+
+  // Story 1.15 (AC 3): nega os caminhos que levam à credencial de banco remoto.
+  // O `deny` casa pelo começo do comando (inclusive em subcomandos e depois de
+  // `VAR=x`/`timeout`), não atravessa `npx` — por isso as variantes explícitas.
+  it('permissions.deny tem exatamente a lista da story', () => {
+    expect([...settings.permissions.deny].sort()).toEqual(
+      [
+        'Bash(supabase link *)',
+        'Bash(supabase db push *)',
+        'Bash(supabase db pull *)',
+        'Bash(supabase db dump *)',
+        'Bash(npx supabase link *)',
+        'Bash(npx supabase db push *)',
+        'Bash(npx supabase db pull *)',
+        'Bash(npx supabase db dump *)',
+        'Bash(vercel env pull *)',
+        'Bash(npx vercel env pull *)',
+        'mcp__plugin_vercel_vercel__get_project_env',
+        'mcp__plugin_vercel_vercel__filter_project_envs',
+        'mcp__plugin_vercel_vercel__get_shared_env_var',
+      ].sort(),
+    );
   });
 });

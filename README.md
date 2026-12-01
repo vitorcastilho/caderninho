@@ -118,8 +118,6 @@ Copie `.env.example` para `.env.local` e preencha os valores.
 | `npm run db:status` | Mostra URLs e chaves do Supabase local |
 | `npm run db:generate` | Gera migration a partir de mudanças no schema Drizzle |
 | `npm run db:migrate` | Aplica migrations pendentes no banco local (`.env.local`, exige o pooler na porta 54329) |
-| `npm run db:migrate -- --env staging` | Aplica no staging (`.env.migrate.staging`, exige porta 6543) |
-| `npm run db:migrate -- --env production --confirm-production` | Aplica em produção (`.env.migrate.production`, exige porta 6543 e confirmação) |
 | `npm run db:reset:local` | Zera o Supabase local e aplica todas as migrations do zero pelo pooler (destrói os dados locais) |
 | `npm run db:push` | Sincroniza schema direto no banco local (dev only, sem migration; `db:push`/`db:studio` só aceitam o `.env.local` no pooler 54329 desta máquina — o `db:generate` não conecta no banco e não precisa do `.env.local`) |
 | `npm run db:studio` | Abre Drizzle Studio (interface visual do banco) |
@@ -128,19 +126,18 @@ Copie `.env.example` para `.env.local` e preencha os valores.
 
 ### Um só caminho de conexão em todos os ambientes (Story 1.13)
 
-| Ambiente | Conexão do app e das migrations | Arquivo local das migrations |
+| Ambiente | Conexão do app e das migrations | Onde rodam as migrations |
 |---|---|---|
-| Local | Pooler do Supabase local (Supavisor) em **modo transação**, porta `54329` | `.env.local` |
-| Staging | Pooler do Supabase em **modo transação**, porta `6543` | `.env.migrate.staging` |
-| Produção | Pooler do Supabase em **modo transação**, porta `6543` | `.env.migrate.production` |
+| Local | Pooler do Supabase local (Supavisor) em **modo transação**, porta `54329` | `npm run db:migrate` (lê `.env.local`) |
+| Staging | Pooler do Supabase em **modo transação**, porta `6543` | Só no CI: job `deploy-migrations` (secret `STAGING_DATABASE_URL`) |
+| Produção | Pooler do Supabase em **modo transação**, porta `6543` | Só no CI: job `deploy-migrations` (secret `PRODUCTION_DATABASE_URL`) |
 
 - O modo transação não aceita prepared statements: o cliente usa `prepare: false` (Story 1.10).
 - Testes de banco e de migrations valem só no Supabase (local zerado com `npm run db:reset:local`, staging ou produção) — nunca num Postgres "puro", que não tem `auth.uid()` e os demais objetos do Supabase.
-- Os arquivos `.env.migrate.staging` e `.env.migrate.production` têm **só o `DATABASE_URL`** do ambiente (pooler 6543), ficam no `.gitignore` e **não** espelham a Vercel: os demais segredos de staging/produção ficam só na Vercel.
-- **Nunca crie `.env.production.local`**: o Next carrega esse arquivo em todo `npm run build`/`npm run start` local, **com prioridade sobre o `.env.local`**, e o app local passaria a usar o banco e os segredos de produção (correct course 2026-11-17). Se ele (ou o antigo `.env.staging.local`) existir na raiz, o `next build`/`next dev`/`next start` e o `db:migrate` recusam rodar e pedem para renomear para `.env.migrate.*`.
+- **Operação em banco remoto só pelo CI** (Story 1.15, correct course 2026-12-01): migration em staging/produção roda só no GitHub Actions, com a URL nos secrets do repositório. Nenhuma credencial de banco remoto fica na máquina local; o `db:migrate` recusa `--env staging|production` fora do GitHub Actions, antes de ler qualquer arquivo ou conectar. Emergência: "Re-run" do job `deploy-migrations` no GitHub (Actions → execução do push → *Re-run jobs*).
+- **Nunca crie `.env.production.local`**: o Next carrega esse arquivo em todo `npm run build`/`npm run start` local, **com prioridade sobre o `.env.local`**, e o app local passaria a usar o banco e os segredos de produção (correct course 2026-11-17). Se ele (ou `.env.staging.local`) existir na raiz, o `next build`/`next dev`/`next start` e o `db:migrate` recusam rodar e pedem para apagá-lo.
 - Também não use `.env.development.local` (tem prioridade sobre o `.env.local` no `npm run dev`) nem `.env.production`/`.env.development`: esses dois ficam **abaixo** do `.env.local`, mas preenchem qualquer variável que falte nele. O app local usa só o `.env.local`. Todo `.env*` fica no `.gitignore`, exceto o modelo `.env.example`.
-- O `db:migrate` recusa um `.env.migrate.*` com outra chave além do `DATABASE_URL` (cita só o nome da chave, nunca o valor).
-- O `db:migrate` lê o `DATABASE_URL` **só do arquivo do ambiente**: um `DATABASE_URL` exportado no terminal é ignorado (só o GitHub Actions usa a variável do job). Ele recusa o local fora de `127.0.0.1:54329`, staging/produção fora da 6543 ou com o project ref de outro ambiente (staging e produção têm o mesmo host:porta no pooler compartilhado; o ref vem do usuário `postgres.<ref>` ou, no pooler dedicado, do host `db.<ref>.supabase.co`; os refs ficam só em `scripts/lib/migrate-env.ts`), produção sem `--confirm-production`, URL com `$` lida de arquivo (o Next expande `$VAR` nos arquivos `.env` e o migrate não; codifique `$` da senha como `%24` — a URL do secret do CI não passa por essa checagem), `--env` repetido, `--confirm-production` fora de produção, usuário e host com project refs diferentes e argumentos desconhecidos — inclusive o esquecimento do `--` (`npm run db:migrate -- --env staging`). Os arquivos do ambiente são lidos da raiz do repositório, de qualquer diretório.
+- O `db:migrate` local lê o `DATABASE_URL` **só do `.env.local`**: um `DATABASE_URL` exportado no terminal é ignorado (só o GitHub Actions usa a variável do job). Ele recusa o local fora de `127.0.0.1:54329`, URL com `$` lida do `.env.local` (o Next expande `$VAR` nos arquivos `.env` e o migrate não; codifique `$` da senha como `%24`), staging/produção fora do GitHub Actions e argumentos desconhecidos — inclusive o esquecimento do `--` (`npm run db:migrate -- --env local`). No CI, staging/produção também são recusados fora da 6543, com o project ref de outro ambiente (staging e produção têm o mesmo host:porta no pooler compartilhado; o ref vem do usuário `postgres.<ref>` ou, no pooler dedicado, do host `db.<ref>.supabase.co`; os refs ficam só em `scripts/lib/migrate-env.ts`), com usuário e host de project refs diferentes, e produção sem `--confirm-production`; `--env` repetido e `--confirm-production` fora de produção também são recusados. O `.env.local` é lido da raiz do repositório, de qualquer diretório.
 - No pipeline, as migrations de staging e produção rodam sozinhas depois do merge (ver "Migrations automáticas").
 
 O projeto usa **Drizzle ORM** com PostgreSQL (via Supabase). Schemas são definidos em TypeScript e migrations são versionadas.
@@ -396,7 +393,7 @@ Para um ambiente de staging com banco próprio:
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` → apontando para o Supabase de staging
    - `BETTER_AUTH_SECRET` → secret diferente do de produção
    - `ENVIRONMENT` → `staging`
-3. Migrations: automáticas pelo pipeline (abaixo). Manualmente, só se necessário: `npm run db:migrate -- --env staging` (lê `.env.migrate.staging`, só com o `DATABASE_URL`; exige porta 6543)
+3. Migrations: só pelo pipeline (abaixo), com a URL (porta 6543) no secret `STAGING_DATABASE_URL`. Para reaplicar, "Re-run" do job `deploy-migrations` no GitHub; não há caminho manual pela máquina local
 
 ### Migrations automáticas (Story 1.13)
 
@@ -407,6 +404,7 @@ O workflow `CI` (`.github/workflows/ci.yml`) tem dois jobs de banco:
   - `STAGING_DATABASE_URL` — URL do Supabase de staging, porta **6543**
   - `PRODUCTION_DATABASE_URL` — URL do Supabase de produção, porta **6543**
   - Configurar em GitHub → Settings → Secrets and variables → Actions → *New repository secret*. Sem o secret, o job só avisa e não falha.
+  - É o único caminho para staging e produção (Story 1.15). Emergência ou falha transitória: GitHub → Actions → execução do push → *Re-run jobs*.
 
 A migration e o deploy da Vercel começam juntos no push. Antes do lançamento isso é aceitável; depois dele, toda migration precisa ser retrocompatível com o código anterior.
 
@@ -418,9 +416,9 @@ O projeto é desenvolvido com agentes e workflows BMAD: toda story passa por `cr
 
 | Camada | Onde | O que faz |
 |---|---|---|
-| Instrução | `CLAUDE.md` | Carregado pelo Claude Code em toda sessão: só workflows BMAD alteram stories; fora disso, parar e perguntar; o PO conduz (o Claude pergunta "posso assumir?"); comandos em bancos remotos são do PO; nunca `git worktree` |
+| Instrução | `CLAUDE.md` | Carregado pelo Claude Code em toda sessão: só workflows BMAD alteram stories; fora disso, parar e perguntar; o PO conduz (o Claude pergunta "posso assumir?"); operação em bancos remotos só pelo CI; nunca `git worktree` |
 | Bloqueio na sessão | `.claude/settings.json` → `.claude/hooks/bmad-story-guard.mjs` (lógica em `scripts/bmad/story-guard.mjs`) | Hook `PreToolUse` que barra escrita em stories e no `sprint-status.yaml` quando o último workflow BMAD invocado não permite |
-| Bloqueio na sessão | `.claude/hooks/remote-db-guard.mjs` (lógica em `scripts/bmad/remote-db-guard.mjs`) | Hook `PreToolUse` (`Bash`, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit`) que barra migrate em staging/produção, arquivos `.env.migrate.*` (e os nomes antigos, inclusive por glob ou busca recursiva), hosts remotos do Supabase e CLI `supabase` remoto: o Claude passa o comando para o PO rodar |
+| Negação na sessão | `permissions.deny` em `.claude/settings.json` | Nega comandos e ferramentas que levam à credencial de banco remoto (`supabase link`, `supabase db push\|pull\|dump`, `vercel env pull`, variáveis da Vercel pelo MCP); migration em staging/produção só pelo CI |
 | Confirmação na sessão | `.claude/hooks/bmad-skill-guard.mjs` (lógica em `scripts/bmad/skill-guard.mjs`) | Hook `PreToolUse` da ferramenta `Skill`: skill BMAD chamada pelo Claude abre a confirmação nativa do Claude Code (em `bypassPermissions`/`dontAsk`, bloqueia); o comando `/bmad-…` digitado pelo PO não passa por ele |
 | CI | job `bmad-process` em `.github/workflows/ci.yml` (`scripts/bmad/check-story-process.ts`) | Story alterada em `review`/`done` precisa do Dev Agent Record; em `done`, do registro de code review |
 

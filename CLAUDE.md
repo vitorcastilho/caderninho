@@ -20,11 +20,11 @@ Este projeto é desenvolvido com agentes e workflows BMAD. O Claude nunca assume
 - O escopo de uma opção de workflow é o que o workflow diz; ampliar exige perguntar.
 
 ## Bancos remotos
-- O Claude nunca executa comandos contra staging ou produção, nem "só para testar" ou "só leitura":
-  `db:migrate -- --env staging|production`, `scripts/migrate.ts --env staging|production`,
-  clientes SQL ou CLI `supabase` apontando para os projetos remotos.
-- O Claude não lê nem altera `.env.migrate.staging`/`.env.migrate.production` (nem os nomes
-  antigos `.env.staging.local`/`.env.production.local`). Quem roda é o PO: o Claude passa o comando.
+- Operação em staging/produção (migration, reset, cópia de base) só pelo CI, com os secrets do repositório.
+  Não existe credencial de banco remoto na máquina local, e o Claude não cria nem busca uma
+  (`vercel env pull`, variáveis da Vercel pelo MCP, `supabase link`).
+- O Claude nunca executa comandos contra staging ou produção, nem "só para testar" ou "só leitura".
+  Se uma operação remota for necessária, o Claude descreve o workflow do CI para o PO disparar.
 
 ## Git
 - Desenvolvimento só em branches na pasta principal do projeto, trocando com `git switch`.
@@ -34,9 +34,9 @@ Este projeto é desenvolvido com agentes e workflows BMAD. O Claude nunca assume
 ## Limites das proteções
 As regras acima têm três camadas (Stories 1.14 e 1.15): este arquivo; os hooks `PreToolUse`
 (`.claude/settings.json` → `.claude/hooks/`): `bmad-story-guard.mjs`, que bloqueia escrita em
-stories e no `sprint-status.yaml` fora do workflow BMAD permitido, `remote-db-guard.mjs`, que
-bloqueia comandos e arquivos de bancos remotos, e `bmad-skill-guard.mjs`, que pede a confirmação
-do PO antes de o Claude invocar uma skill BMAD; e o job de CI `bmad-process`.
+stories e no `sprint-status.yaml` fora do workflow BMAD permitido, e `bmad-skill-guard.mjs`, que
+pede a confirmação do PO antes de o Claude invocar uma skill BMAD; o `permissions.deny` do
+`.claude/settings.json`; e o job de CI `bmad-process`.
 Elas não cobrem tudo:
 
 - O hook só reconhece no `Bash` os padrões de escrita conhecidos (`>`, `>>`, `>|`, `tee`, `cp`, `mv`,
@@ -48,32 +48,10 @@ Elas não cobrem tudo:
 - Entradas de subagentes não liberam escrita; o hook olha só a sessão principal.
 - O hook considera o último workflow invocado até outro ser invocado (não sabe quando um
   workflow terminou). Neste intervalo, valem as regras deste arquivo.
-- Bancos remotos: o hook reconhece o migrate remoto só quando o comando do trecho é um executor
-  (`npm`, `pnpm`, `yarn`, `npx`, `tsx`, `node`, `bun`, `bunx`, `ts-node`, `sh`, `bash`, `zsh`, `env`,
-  `time`, `nohup`, `timeout`, `xargs`), com o arquivo `migrate` com ou sem extensão; bloqueia os nomes
-  dos quatro arquivos e globs ou chaves que os alcancem (`.env*`, `.*staging`, `.[e]nv.migrate.*`,
-  `{README.md,.env.migrate.staging}`) em qualquer comando, inclusive em buscas (para procurar o texto,
-  use `env\.migrate`); busca recursiva (`grep -r|-R`, `rgrep`, `rg -u|--no-ignore|--hidden`, `rg -g|--glob|--iglob`
-  com glob que alcança os arquivos, `git grep --no-index` ou `--untracked --no-exclude-standard`) sem caminho
-  ou sobre `.`, um diretório pai, caminho absoluto, `~` ou variável (busque num subdiretório, ex.:
-  `grep -rn x src`, ou use a ferramenta `Grep`); ferramenta `Grep` com `glob` que alcança os arquivos
-  (semântica do ripgrep: `*staging`, `*`, `**/*.local`), salvo com `path` num subdiretório da sessão;
-  `shopt -s dotglob`, `-O dotglob`, `GLOBIGNORE=` e `setopt globdots`; expansão de chaves com mais de
-  1000 alternativas; hosts `*.pooler.supabase.com`/`*.supabase.co`;
-  `supabase link`/`--linked`/`--db-url`/`--project-ref`/`--project-id`/`db push|pull|dump`
-  (inclusive `supabase@<versão>` e dentro de `( … )`, `$( … )` ou crases).
-  Não cobre: URL remota já exportada numa variável do shell, nome do arquivo montado por variável
-  (ex.: `F=.env.migrate; cat $F.staging`), scripts que leem os arquivos por conta
-  própria, outras ferramentas que percorrem diretórios (`find … -exec`, `tar`), busca recursiva depois
-  de um `cd` para fora do projeto, que o hook não acompanha (ex.: `cd .. && grep -r x caderninho`,
-  `cd / && grep -rn x home/…/caderninho`), `vercel env pull`, servidores MCP de banco, `Grep` sem `glob`
-  (o ripgrep respeita o `.gitignore`, onde estão os arquivos; um `glob` positivo passaria por cima dele,
-  por isso o hook confere o `glob`), prefixos fora da lista de executores (ex.: `sudo`, `command`,
-  `nice`, `exec` antes do migrate) e subcomandos do CLI `supabase` que usam o projeto linkado por
-  padrão (ex.: `migration list|repair`, `inspect db …`; hoje sem projeto linkado, e `link` é bloqueado).
-  A divisão em trechos não respeita aspas: texto entre aspas com `;`, `&&`, `|`, `(`, `$(` ou quebra
-  de linha antes de um migrate remoto é bloqueado (ex.: `echo "a; npx tsx migrate.ts --env staging"`).
-  Para commit e PR com esses textos, use `git commit -F <arquivo>` e `gh pr create --body-file <arquivo>`.
+- Bancos remotos: a proteção principal é não haver credencial local. O `permissions.deny` do
+  `.claude/settings.json` nega `supabase link`, `supabase db push|pull|dump`, `vercel env pull` e as
+  ferramentas do MCP da Vercel que leem variáveis; ele casa pelo começo do comando, então formas
+  indiretas (`npx supabase@x …`, prefixos como `sudo`/`env`) não são cobertas.
 - Skill BMAD: o hook pede confirmação a cada invocação pela ferramenta Skill; o comando digitado
   pelo PO não passa por ele. Em `bypassPermissions`/`dontAsk`, bloqueia. Não vê o Claude "assumindo"
   uma etapa sem a Skill (ex.: seguir um `workflow.yaml` lido sem agente): a Camada 1 e o hook da

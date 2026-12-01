@@ -3,13 +3,14 @@
  * quem lê arquivos e o `process.env` é o chamador (`scripts/migrate.ts`,
  * `drizzle.config.ts`), que repassa o conteúdo ou uma função de leitura.
  *
- * O banco é escolhido pelo ambiente — cada um com seu arquivo `.env` local —
- * em vez de uma URL colada no terminal. Staging e produção só aceitam o
- * pooler do Supabase em modo transação (porta 6543), o mesmo caminho do app
- * (Story 1.10); o local, o pooler local (54329); produção exige confirmação
- * explícita. Como staging e produção têm o mesmo host:porta no pooler
- * compartilhado, o project ref (usuário `postgres.<ref>`, ou host
- * `db.<ref>.supabase.co` no pooler dedicado) precisa ser o do ambiente.
+ * O local usa o `.env.local` (pooler local, 54329). Staging e produção só
+ * recebem migration no GitHub Actions (job `deploy-migrations`), com a URL do
+ * secret do repositório: não existe credencial de banco remoto na máquina
+ * local (Story 1.15, correct course 2026-12-01). Lá, só o pooler do Supabase
+ * em modo transação (porta 6543), o mesmo caminho do app (Story 1.10), e
+ * produção exige confirmação explícita. Como staging e produção têm o mesmo
+ * host:porta no pooler compartilhado, o project ref (usuário `postgres.<ref>`,
+ * ou host `db.<ref>.supabase.co` no pooler dedicado) precisa ser o do ambiente.
  */
 
 import { join } from 'node:path';
@@ -55,40 +56,43 @@ export const PROJECT_REFS: Readonly<Record<Exclude<MigrateEnv, 'local'>, string>
   production: 'qtjpozslalbqilbvyyje',
 };
 
-/**
- * Arquivo de cada ambiente. Staging e produção usam `.env.migrate.*`, só com o
- * `DATABASE_URL` (no `.gitignore`): nunca um nome que o Next carregue
- * (`.env.{modo}` / `.env.{modo}.local`). Com `.env.production.local`, todo
- * `next build`/`next start` local usaria o banco e os segredos de produção
- * (correct course 2026-11-17).
- */
-const ENV_FILES: Record<MigrateEnv, string> = {
-  local: '.env.local',
-  staging: '.env.migrate.staging',
-  production: '.env.migrate.production',
-};
+/** Único arquivo de banco lido pelo `db:migrate`: o do ambiente local. */
+const LOCAL_ENV_FILE = '.env.local';
 
 /**
- * Nomes antigos dos arquivos de banco remoto (até o correct course 2026-11-17).
- * O Next carrega o `.env.production.local` em todo `next build`/`next start`;
- * um arquivo esquecido (outra máquina, backup) traria de volta o banco e os
- * segredos de produção para o app local. `migrate.ts` e `next.config.ts` recusam
+ * Arquivos de banco remoto com nomes que o Next carrega em todo `next build`/
+ * `next start` (o `.env.production.local` tem prioridade sobre o `.env.local`):
+ * um arquivo esquecido (outra máquina, backup) traria o banco e os segredos de
+ * staging/produção para o app local. `migrate.ts` e `next.config.ts` recusam
  * rodar enquanto algum existir.
  */
 export const LEGACY_ENV_FILES = ['.env.staging.local', '.env.production.local'] as const;
 
-const LEGACY_RENAMES: Record<(typeof LEGACY_ENV_FILES)[number], string> = {
-  '.env.staging.local': ENV_FILES.staging,
-  '.env.production.local': ENV_FILES.production,
-};
-
-/** Mensagem de recusa para os arquivos antigos presentes; undefined se não há nenhum. */
+/** Mensagem de recusa para os arquivos presentes; undefined se não há nenhum. */
 export function legacyEnvFilesError(present: readonly string[]): string | undefined {
   const found = LEGACY_ENV_FILES.filter((file) => present.includes(file));
   if (found.length === 0) return undefined;
 
-  const renames = found.map((file) => `${file} → ${LEGACY_RENAMES[file]}`).join(', ');
-  return `arquivo de banco remoto com o nome antigo na raiz do repositório (o Next carrega o .env.production.local em todo next build/start, com o banco e os segredos de produção). Renomeie (${renames}) e deixe nele só o DATABASE_URL.`;
+  return `arquivo de banco remoto na raiz do repositório (${found.join(', ')}): o Next carrega o .env.production.local em todo next build/start, com o banco e os segredos de produção. Apague (credencial de staging/produção não fica na máquina local; migration remota só pelo CI).`;
+}
+
+/**
+ * Staging e produção só recebem migration no GitHub Actions (job
+ * `deploy-migrations`). Fora dele, recusa antes de ler qualquer arquivo ou
+ * conectar — um `CI=true` exportado no terminal não conta (caso real de
+ * 2026-11-16). A mensagem nunca repete a URL.
+ */
+export function checkRemoteMigrateAllowed(
+  env: MigrateEnv,
+  processEnv: Readonly<Record<string, string | undefined>>,
+): TargetCheck {
+  if (env === 'local' || isGithubActions(processEnv)) return { ok: true };
+
+  return { ok: false, reason: remoteOnlyInCi(env) };
+}
+
+function remoteOnlyInCi(env: MigrateEnv): string {
+  return `${env} só recebe migration pelo job deploy-migrations do CI (GitHub Actions). Para reaplicar, use "Re-run" do job no GitHub.`;
 }
 
 function isMigrateEnv(value: string): value is MigrateEnv {
@@ -135,13 +139,19 @@ export function parseMigrateArgs(argv: readonly string[]): MigrateArgs {
   return { env, confirmProduction };
 }
 
-export function envFileFor(env: MigrateEnv): string {
-  return ENV_FILES[env];
+/** Arquivo do ambiente: só o local tem; staging e produção usam só a variável do CI. */
+export function envFileFor(env: MigrateEnv): string | undefined {
+  return env === 'local' ? LOCAL_ENV_FILE : undefined;
 }
 
-/** Caminho do arquivo do ambiente a partir da raiz do repositório, não do diretório atual. */
-export function envFilePath(env: MigrateEnv, rootDir: string): string {
-  return join(rootDir, envFileFor(env));
+/** Caminho do `.env.local` a partir da raiz do repositório, não do diretório atual. */
+export function envFilePath(rootDir: string): string {
+  return join(rootDir, LOCAL_ENV_FILE);
+}
+
+/** Origem da URL de cada ambiente, para as mensagens. */
+function sourceFor(env: MigrateEnv): string {
+  return envFileFor(env) ?? CI_SOURCE;
 }
 
 /** Usuário da URL decodificado; undefined se a codificação `%` for inválida. */
@@ -186,24 +196,6 @@ export function databaseUrlFromEnvFile(content: string | undefined): string | un
 }
 
 /**
- * Arquivo de migration remota (`.env.migrate.*`) só com o `DATABASE_URL` (AC 2):
- * os demais segredos de staging/produção ficam só na Vercel. A recusa cita só os
- * nomes das chaves, nunca os valores. O `.env.local` (app inteiro) e a URL do CI
- * (sem arquivo) não são restringidos.
- */
-export function checkEnvFileKeys(env: MigrateEnv, content: string | undefined): TargetCheck {
-  if (env === 'local' || content === undefined) return { ok: true };
-
-  const extras = Object.keys(parse(content)).filter((key) => key !== 'DATABASE_URL');
-  if (extras.length === 0) return { ok: true };
-
-  return {
-    ok: false,
-    reason: `${envFileFor(env)} deve ter só o DATABASE_URL; remova também: ${extras.join(', ')} (os demais segredos de ${env} ficam só na Vercel)`,
-  };
-}
-
-/**
  * Só o runner do GitHub Actions conta como CI: um `CI=true` exportado no
  * terminal não pode liberar o `DATABASE_URL` do shell.
  */
@@ -212,23 +204,31 @@ export function isGithubActions(processEnv: Readonly<Record<string, string | und
 }
 
 /**
- * Fora do CI, a URL vem **só** do arquivo do ambiente: um `DATABASE_URL`
- * exportado no shell (de outro ambiente) nunca decide o destino. No CI não há
- * arquivo e a URL vem da variável do job (secret do repositório).
+ * Local: a URL vem do `.env.local` — um `DATABASE_URL` exportado no shell (de
+ * outro ambiente) nunca decide o destino; só no CI, sem arquivo, vale a variável
+ * do job. Staging e produção: só a variável do job, no CI (não há arquivo remoto).
  */
 export function resolveDatabaseUrl({ env, fileValue, shellValue, isCi }: ResolveUrlInput): ResolvedUrl {
-  if (fileValue) return { ok: true, url: fileValue, source: envFileFor(env) };
+  const file = envFileFor(env);
+
+  if (file === undefined) {
+    if (!isCi) return { ok: false, reason: remoteOnlyInCi(env) };
+    if (shellValue) return { ok: true, url: shellValue, source: CI_SOURCE };
+    return { ok: false, reason: `DATABASE_URL não definido na ${CI_SOURCE}` };
+  }
+
+  if (fileValue) return { ok: true, url: fileValue, source: file };
   if (isCi && shellValue) return { ok: true, url: shellValue, source: CI_SOURCE };
 
   return {
     ok: false,
     reason: isCi
-      ? `DATABASE_URL não definido em ${envFileFor(env)} nem na ${CI_SOURCE}`
-      : `DATABASE_URL não definido em ${envFileFor(env)} (fora do CI, a URL vem só do arquivo do ambiente, nunca do shell)`,
+      ? `DATABASE_URL não definido em ${file} nem na ${CI_SOURCE}`
+      : `DATABASE_URL não definido em ${file} (fora do CI, a URL vem só do arquivo do ambiente, nunca do shell)`,
   };
 }
 
-export function checkTarget(args: MigrateArgs, databaseUrl: string, source = envFileFor(args.env)): TargetCheck {
+export function checkTarget(args: MigrateArgs, databaseUrl: string, source = sourceFor(args.env)): TargetCheck {
   let url: URL;
   try {
     url = new URL(databaseUrl);

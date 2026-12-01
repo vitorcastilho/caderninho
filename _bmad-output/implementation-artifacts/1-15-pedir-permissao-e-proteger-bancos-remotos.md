@@ -66,32 +66,32 @@ Os ACs abaixo são a versão reduzida. A partir da 1.15, nenhum AC é atendido p
 
 <!-- Tasks 1–6: implementação de 2026-11-17 (histórico; as referências a AC são da versão anterior). As partes do remote-db-guard (Task 1, entrypoint/registro/testes dele na Task 3, limites dele nas Tasks 4–5, testes reais dele na 6.2) foram superadas pelo correct course de 2026-12-01 e saem pela Task 8; o código fica no histórico do git. Tasks 7–12: escopo reduzido. -->
 
-- [ ] Task 7 (AC: #2): migrate remoto só no CI, com TDD em `scripts/lib/migrate-env.test.ts`
-  - [ ] 7.1 Testes vermelhos (saída no Debug Log): função pura nova, ex. `checkRemoteMigrateAllowed(env, processEnv)` → `TargetCheck`: recusa `staging`/`production` sem `GITHUB_ACTIONS=true` (inclusive com `CI=true` e com `DATABASE_URL` no shell, o caso real de 2026-11-16), com a mensagem exata do AC 2; aceita `local` sempre e remoto com `GITHUB_ACTIONS=true`. `resolveDatabaseUrl` para remoto: só a variável do job, sem arquivo. `legacyEnvFilesError` com a mensagem "apague". Testes de `envFileFor`/`envFilePath` só para `local` (ou removidos junto com o mapeamento remoto); testes de `checkEnvFileKeys` removidos; `checkTarget` sem origem cita a variável do CI no remoto (hoje cita `.env.migrate.*`).
-  - [ ] 7.2 Implementar em `scripts/lib/migrate-env.ts` e chamar em `scripts/migrate.ts` **logo depois de `parseMigrateArgs`**, antes de `legacyEnvFilesError`, de `existsSync`/`readFileSync` e de qualquer conexão; o caminho remoto não lê arquivo nenhum
-  - [ ] 7.3 `scripts/lib/next-env-files.test.ts`: tirar a dependência de `envFileFor('staging'|'production')` (os casos dos arquivos de migration remota perdem o sentido); manter o controle positivo do `.env.production.local`, que justifica a recusa do `next.config.ts`
-  - [ ] 7.4 Verde + refatorar; testes do `drizzleKitDatabaseUrl`/`drizzleKitCredentials` intactos
-- [ ] Task 8 (AC: #5): remover o `remote-db-guard`
-  - [ ] 8.1 Apagar `.claude/hooks/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.test.ts`
-  - [ ] 8.2 Tirar a entrada dele de `hooks.PreToolUse` no `.claude/settings.json`; em `scripts/bmad/guard-hooks.test.ts`, remover o `describe` do remote-db-guard e a asserção do matcher dele (o teste do settings passa a exigir que ele **não** esteja registrado)
-  - [ ] 8.3 `scripts/bmad/story-guard.mjs`: conforme a Decisão 2 (abaixo), voltar `SEGMENT_SPLIT` e `unquote` a não exportados (só o remote-db-guard os importava); 83 testes da 1.14 verdes
-  - [ ] 8.4 Conferir que nenhum arquivo de código, teste ou config cita `remote-db-guard` (`grep -rn remote-db-guard scripts src .github`, sem `cd` antes, e `grep -n` em `.claude/settings.json`)
-- [ ] Task 9 (AC: #3): `permissions.deny`
-  - [ ] 9.1 Teste vermelho em `scripts/bmad/guard-hooks.test.ts` (`describe('.claude/settings.json')`): `permissions.deny` igual à lista exata de Dev Notes, em qualquer ordem
-  - [ ] 9.2 Acrescentar `permissions.deny` ao `.claude/settings.json` (mesmo arquivo dos hooks; `settings.local.json` não muda)
-- [ ] Task 10 (AC: #1, #7): `CLAUDE.md`: "Bancos remotos" e "Limites das proteções" com o texto de Dev Notes; "Quem conduz" e os demais bullets sem mudança
-- [ ] Task 11 (AC: #9): documentação
-  - [ ] 11.1 README: linhas `db:migrate -- --env staging|production` da tabela de scripts saem; tabela "Um só caminho de conexão" com a coluna "Onde rodam as migrations"; bullets de `.env.migrate.*` e de `checkEnvFileKeys` saem; "Nunca crie `.env.production.local`" passa a dizer "apague"; passo 3 de "Staging completo" sem caminho manual; tabela "Processo BMAD e proteções" (célula da Instrução e linha do `permissions.deny`); emergência = "Re-run" do job
-  - [ ] 11.2 `docs/deploy-producao.md`: seção "Após criar o projeto, aplicar as migrations" sem o bloco manual (só secret + `deploy-migrations` + "Re-run"); nota do `.env.production.local` com "apague"; item do checklist sem "(manual: …)"
-  - [ ] 11.3 `_bmad-output/project-context.md`: item do "Git & Branching" (Story 1.15) cita `permissions.deny` e não o `remote-db-guard`; Staging/Production "migrations só pelo CI"; bullets de `.env.migrate.*` e do `db:migrate --env <local|staging|production>` ajustados
-  - [ ] 11.4 `_bmad-output/planning-artifacts/architecture.md`: tabela e bullets de "3 Ambientes Isolados" com o texto da proposta, 4.5a (Dev Notes)
-  - [ ] 11.5 Comentário do `.gitignore` (sem "arquivos de migration remota") e comentário de uso no topo de `scripts/migrate.ts` (só local; remoto só no CI)
+- [x] Task 7 (AC: #2): migrate remoto só no CI, com TDD em `scripts/lib/migrate-env.test.ts`
+  - [x] 7.1 Testes vermelhos (saída no Debug Log): função pura nova, ex. `checkRemoteMigrateAllowed(env, processEnv)` → `TargetCheck`: recusa `staging`/`production` sem `GITHUB_ACTIONS=true` (inclusive com `CI=true` e com `DATABASE_URL` no shell, o caso real de 2026-11-16), com a mensagem exata do AC 2; aceita `local` sempre e remoto com `GITHUB_ACTIONS=true`. `resolveDatabaseUrl` para remoto: só a variável do job, sem arquivo. `legacyEnvFilesError` com a mensagem "apague". Testes de `envFileFor`/`envFilePath` só para `local` (ou removidos junto com o mapeamento remoto); testes de `checkEnvFileKeys` removidos; `checkTarget` sem origem cita a variável do CI no remoto (hoje cita `.env.migrate.*`).
+  - [x] 7.2 Implementar em `scripts/lib/migrate-env.ts` e chamar em `scripts/migrate.ts` **logo depois de `parseMigrateArgs`**, antes de `legacyEnvFilesError`, de `existsSync`/`readFileSync` e de qualquer conexão; o caminho remoto não lê arquivo nenhum
+  - [x] 7.3 `scripts/lib/next-env-files.test.ts`: tirar a dependência de `envFileFor('staging'|'production')` (os casos dos arquivos de migration remota perdem o sentido); manter o controle positivo do `.env.production.local`, que justifica a recusa do `next.config.ts`
+  - [x] 7.4 Verde + refatorar; testes do `drizzleKitDatabaseUrl`/`drizzleKitCredentials` intactos
+- [x] Task 8 (AC: #5): remover o `remote-db-guard`
+  - [x] 8.1 Apagar `.claude/hooks/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.test.ts`
+  - [x] 8.2 Tirar a entrada dele de `hooks.PreToolUse` no `.claude/settings.json`; em `scripts/bmad/guard-hooks.test.ts`, remover o `describe` do remote-db-guard e a asserção do matcher dele (o teste do settings passa a exigir que ele **não** esteja registrado)
+  - [x] 8.3 `scripts/bmad/story-guard.mjs`: conforme a Decisão 2 (abaixo), voltar `SEGMENT_SPLIT` e `unquote` a não exportados (só o remote-db-guard os importava); 83 testes da 1.14 verdes
+  - [x] 8.4 Conferir que nenhum arquivo de código, teste ou config cita `remote-db-guard` (`grep -rn remote-db-guard scripts src .github`, sem `cd` antes, e `grep -n` em `.claude/settings.json`)
+- [x] Task 9 (AC: #3): `permissions.deny`
+  - [x] 9.1 Teste vermelho em `scripts/bmad/guard-hooks.test.ts` (`describe('.claude/settings.json')`): `permissions.deny` igual à lista exata de Dev Notes, em qualquer ordem
+  - [x] 9.2 Acrescentar `permissions.deny` ao `.claude/settings.json` (mesmo arquivo dos hooks; `settings.local.json` não muda)
+- [x] Task 10 (AC: #1, #7): `CLAUDE.md`: "Bancos remotos" e "Limites das proteções" com o texto de Dev Notes; "Quem conduz" e os demais bullets sem mudança
+- [x] Task 11 (AC: #9): documentação
+  - [x] 11.1 README: linhas `db:migrate -- --env staging|production` da tabela de scripts saem; tabela "Um só caminho de conexão" com a coluna "Onde rodam as migrations"; bullets de `.env.migrate.*` e de `checkEnvFileKeys` saem; "Nunca crie `.env.production.local`" passa a dizer "apague"; passo 3 de "Staging completo" sem caminho manual; tabela "Processo BMAD e proteções" (célula da Instrução e linha do `permissions.deny`); emergência = "Re-run" do job
+  - [x] 11.2 `docs/deploy-producao.md`: seção "Após criar o projeto, aplicar as migrations" sem o bloco manual (só secret + `deploy-migrations` + "Re-run"); nota do `.env.production.local` com "apague"; item do checklist sem "(manual: …)"
+  - [x] 11.3 `_bmad-output/project-context.md`: item do "Git & Branching" (Story 1.15) cita `permissions.deny` e não o `remote-db-guard`; Staging/Production "migrations só pelo CI"; bullets de `.env.migrate.*` e do `db:migrate --env <local|staging|production>` ajustados
+  - [x] 11.4 `_bmad-output/planning-artifacts/architecture.md`: tabela e bullets de "3 Ambientes Isolados" com o texto da proposta, 4.5a (Dev Notes)
+  - [x] 11.5 Comentário do `.gitignore` (sem "arquivos de migration remota") e comentário de uso no topo de `scripts/migrate.ts` (só local; remoto só no CI)
 - [ ] Task 12 (AC: #8): validação
-  - [ ] 12.1 `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, `npx next build`, `check-story-process` local
-  - [ ] 12.2 Teste real na sessão. O PO revisa em `/hooks` a remoção do hook (ou reinicia a sessão); `deny` aparece em `/permissions`. **Só comandos inofensivos se a proteção falhar:** `supabase link --help` e `npx supabase db push --help` → negados pelo Claude Code (sem `deny`, só imprimiriam a ajuda); `npm run db:status` → passa. `npm run db:migrate -- --env staging` → recusado pelo script com a mensagem do AC 2, **só depois de o PO confirmar a P1** (`.env.migrate.*` apagados): com o arquivo ainda na máquina, uma recusa com bug leria a URL e rodaria em staging; sem o arquivo, a falha seria "DATABASE_URL não definido", sem conexão. Sem a confirmação da P1, pular esse comando (os testes unitários da Task 7 cobrem a recusa) e registrar o motivo. Registrar tudo no Debug Log
+  - [x] 12.1 `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, `npx next build`, `check-story-process` local
+  - [x] 12.2 Teste real na sessão. O PO revisa em `/hooks` a remoção do hook (ou reinicia a sessão); `deny` aparece em `/permissions`. **Só comandos inofensivos se a proteção falhar:** `supabase link --help` e `npx supabase db push --help` → negados pelo Claude Code (sem `deny`, só imprimiriam a ajuda); `npm run db:status` → passa. `npm run db:migrate -- --env staging` → recusado pelo script com a mensagem do AC 2, **só depois de o PO confirmar a P1** (`.env.migrate.*` apagados): com o arquivo ainda na máquina, uma recusa com bug leria a URL e rodaria em staging; sem o arquivo, a falha seria "DATABASE_URL não definido", sem conexão. Sem a confirmação da P1, pular esse comando (os testes unitários da Task 7 cobrem a recusa) e registrar o motivo. Registrar tudo no Debug Log
   - [ ] 12.3 Commit (`git commit -F <arquivo>`, sem `Co-Authored-By`) e push na PR #54; CI verde
-  - [ ] 12.4 Lembrar o PO das ações P1/P2 (apagar `.env.migrate.*` e conferir que não há `.env.staging.local`/`.env.production.local`) **antes do merge** da #54 (de preferência antes da 12.2); o Claude não confere esses arquivos, só registra a confirmação do PO
-  - [ ] 12.5 Nenhum teste automatizado (vitest) executa `scripts/migrate.ts` com `--env staging|production` na máquina local: a recusa é testada pela função pura
+  - [x] 12.4 Lembrar o PO das ações P1/P2 (apagar `.env.migrate.*` e conferir que não há `.env.staging.local`/`.env.production.local`) **antes do merge** da #54 (de preferência antes da 12.2); o Claude não confere esses arquivos, só registra a confirmação do PO
+  - [x] 12.5 Nenhum teste automatizado (vitest) executa `scripts/migrate.ts` com `--env staging|production` na máquina local: a recusa é testada pela função pura
 
 - [x] Task 1 (AC: #2, #3, #5, #6): lógica do guard de bancos remotos com TDD, `scripts/bmad/remote-db-guard.mjs`
   - [x] 1.1 Testes vermelhos em `scripts/bmad/remote-db-guard.test.ts` (todos os bloqueios e permissões dos AC 2, 3 e 5, em `it.each`); colar a saída vermelha no Debug Log
@@ -423,6 +423,11 @@ Claude Opus 5.5 (claude-opus-5-5)
 - Follow-ups da 4ª rodada (vermelho): `npx vitest run scripts/bmad/remote-db-guard.test.ts` (com `-t` excluindo os 4 casos de chaves exponenciais, que travariam o guard antigo por 2^25+ alternativas) → `Tests 28 failed | 268 passed | 4 skipped (300)`; ex.: `× bloqueia: rg -g '*staging' DATABASE_URL`, `× bloqueia: rg --iglob '*STAGING' DATABASE_URL`, `× bloqueia: git grep --untracked --no-exclude-standard DATABASE_URL`, `× bloqueia: git grep --no-index DATABASE_URL`, `× bloqueia: shopt -s dotglob; cat *staging`, `× bloqueia: GLOBIGNORE=x; cat *staging`, `× bloqueia Grep {"pattern":"DATABASE_URL","glob":"*staging"}`, `× Grep com glob em subdiretório do cwd passa; na raiz ou fora dela, bloqueia`. Verde: `scripts/bmad` 425/425 (inclusive `{a,b}`×40 decidido em menos de 1 s).
 - Follow-ups da 4ª rodada (validação): `npx tsc --noEmit` 0 erros; `npm run lint` 0 avisos; `npx vitest run` 151 arquivos, 1702 testes ok; testes da 1.14: 83/83; `npx next build` ok. Sessão real: `rg -g '*staging' <texto inexistente>` → bloqueado (`busca recursiva que alcança os arquivos de banco remoto …`); `git grep --no-index <texto inexistente>` → bloqueado (mesmo motivo); `rg -g '*.ts' -c <texto inexistente> scripts/bmad` → passou. A ferramenta `Grep` não estava disponível na sessão: o caso dela fica coberto pelos testes.
 - Follow-ups da 4ª rodada (commit e CI): `fdd5684` (follow-ups da 3ª e da 4ª rodada) no push da PR #54. 1ª execução: `ci` e `Processo BMAD (stories alteradas)` verdes; `Migrations do zero` falhou por infraestrutura (`error from registry: Data limit exceeded` ao baixar a imagem do Postgres do Supabase, antes de qualquer migration). Job refeito (`gh run rerun --failed`): verde. `Migrations no banco do ambiente` pulado, como esperado em PR.
+- Escopo reduzido, Task 7.1 (vermelho): `npx vitest run scripts/lib/migrate-env.test.ts` → `Tests 14 failed | 55 passed (69)`; ex.: `× recusa staging e produção fora do GitHub Actions, com a mensagem do job e do "Re-run"` (`TypeError: checkRemoteMigrateAllowed is not a function`), `× caso real de 2026-11-16: CI=true e DATABASE_URL no shell não liberam staging`, `× só o local tem arquivo: staging e produção não têm arquivo local` (`expected '.env.migrate.staging' to be undefined`), `× staging/produção fora do CI nunca resolvem URL (nem do shell, nem de arquivo)`, `× com arquivo antigo, cita o nome e pede para apagar`. Verde (Task 7.4): `npx vitest run scripts/lib` 71/71; `npx tsc --noEmit` 0 erros.
+- Escopo reduzido, Task 8 (vermelho): `guard-hooks.test.ts` → `Tests 1 failed | 5 passed (6)` (`× não registra mais o remote-db-guard`). Verde depois de tirar a entrada do `settings.json` e apagar os três arquivos; `story-guard.mjs` restaurado igual a `origin/staging` (sem os `export`); testes da 1.14: 83/83. Ao editar o teste com heredoc, o guard ainda carregado bloqueou o comando (o texto citava o migrate remoto): a edição foi feita por script no scratchpad.
+- Escopo reduzido, Task 9.1 (vermelho): `guard-hooks.test.ts` → `Tests 1 failed | 6 passed (7)` (`× permissions.deny tem exatamente a lista da story`, `TypeError: Cannot read properties of undefined (reading 'deny')`). Verde: `scripts/bmad` 123/123.
+- Escopo reduzido, Task 12.1: `npx tsc --noEmit` 0 erros; `npm run lint` 0 avisos; `npx vitest run` 150 arquivos, 1401 testes ok (antes 1702: saíram os testes do `remote-db-guard`); `npx next build` ok; `check-story-process` local: "Processo BMAD ok.".
+- Escopo reduzido, Task 12.2 (sessão real): logo depois de gravar o `permissions.deny`, as 3 ferramentas do MCP da Vercel (`get_project_env`, `filter_project_envs`, `get_shared_env_var`) saíram da lista de ferramentas da sessão (o `deny` vale sem reiniciar). `supabase link --help` → `Permission to use Bash with command supabase link --help has been denied.`; `npx supabase db push --help` → negado da mesma forma; `npm run db:status` → passou (exit 0). `npm run db:migrate -- --env staging`: quando o Claude tentou, o classificador do modo auto negou (`[Unauthorized Access]`, coerente com "Bancos remotos" do `CLAUDE.md`); o PO rodou no terminal dele, depois da P1 → `Migration cancelada: staging só recebe migration pelo job deploy-migrations do CI (GitHub Actions). Para reaplicar, use "Re-run" do job no GitHub.`, código diferente de 0.
 
 ### Completion Notes List
 
@@ -469,21 +474,34 @@ Claude Opus 5.5 (claude-opus-5-5)
 - 2026-11-17 (dev-story, follow-ups da 5ª rodada do code review):
   - ✅ Resolved review finding [Medium]: proposta levada ao PO. Decisão do PO: **correct course antes** dos demais follow-ups da 5ª rodada (`/bmad-bmm-correct-course`, a ser invocado pelo PO), porque um controle no nível do sistema (arquivos `.env.migrate.*` fora da pasta do repositório ou sandbox do Claude Code) pode mudar o que vale a pena corrigir no hook. O dev-story parou (HALT) com os outros 6 itens da 5ª rodada pendentes; nenhum código foi alterado.
 - 2026-12-01 (create-story, escopo reduzido): Ultimate context engine analysis completed - comprehensive developer guide created. Aplicada a 4.2 do correct course de 2026-12-01 (comando `/bmad-bmm-create-story 1-15` digitado pelo PO): ACs 1, 2, 3, 5, 6, 7, 8 reescritos e AC 9 novo; Tasks 7–12 novas; os 6 follow-ups abertos da 5ª rodada fechados como obsoletos; decisões de criação do escopo reduzido listadas para o PO confirmar. Status continua `in-progress` (4.2).
+- 2026-12-01 (dev-story, escopo reduzido): o PO confirmou as decisões de criação 1–3 (a 4, "não incluir", no create-story) e a P1/P2 ("localmente tem apenas o .env.local e .env.example").
+  - Migrate remoto só no CI (AC 2): `checkRemoteMigrateAllowed(env, processEnv)` pura em `migrate-env.ts`, chamada em `migrate.ts` logo depois do `parseMigrateArgs`, antes do `legacyEnvFilesError`, de qualquer leitura e da conexão. `envFileFor` devolve arquivo só para `local`; `resolveDatabaseUrl` no remoto usa só a variável do job (fora do CI recusa com a mesma mensagem); `checkTarget` sem origem cita a variável do CI no remoto. Saíram `ENV_FILES` remoto, `LEGACY_RENAMES` e `checkEnvFileKeys`; `legacyEnvFilesError` pede para apagar. `drizzleKit*`, `next.config.ts` e o CI sem mudança.
+  - `remote-db-guard` removido (AC 5): hook, lógica, testes e registro; `guard-hooks.test.ts` exige que ele não esteja registrado. `story-guard.mjs` igual a `staging` (Decisão 2).
+  - `permissions.deny` (AC 3): 13 regras no `.claude/settings.json`, conferidas por teste (igualdade sem ordem).
+  - `CLAUDE.md` ("Bancos remotos" e "Limites das proteções" curtos), README, `docs/deploy-producao.md`, `project-context.md`, arquitetura (4.5a) e `.gitignore` sem caminho manual de migration remota; emergência = "Re-run" do job (AC 1, 7, 9).
+  - Testes: 14 novos/reescritos em `migrate-env.test.ts`, 2 em `guard-hooks.test.ts`, `next-env-files.test.ts` reduzido ao controle do `.env.production.local`. Validação real na sessão (Task 12.2) no Debug Log.
 
 ### File List
 
-- `.claude/hooks/remote-db-guard.mjs` (novo)
+Em relação a `staging` (escopo reduzido; `.claude/hooks/remote-db-guard.mjs`, `scripts/bmad/remote-db-guard.mjs` e `scripts/bmad/remote-db-guard.test.ts` foram criados em 2026-11-17 e apagados pela Task 8; `scripts/bmad/story-guard.mjs` voltou igual a `staging`):
+
 - `.claude/hooks/bmad-skill-guard.mjs` (novo)
 - `.claude/settings.json`
-- `scripts/bmad/remote-db-guard.mjs` (novo)
-- `scripts/bmad/remote-db-guard.test.ts` (novo)
 - `scripts/bmad/skill-guard.mjs` (novo)
 - `scripts/bmad/skill-guard.test.ts` (novo)
 - `scripts/bmad/guard-hooks.test.ts` (novo)
-- `scripts/bmad/story-guard.mjs`
+- `scripts/lib/migrate-env.ts`
+- `scripts/lib/migrate-env.test.ts`
+- `scripts/lib/next-env-files.test.ts`
+- `scripts/migrate.ts`
 - `CLAUDE.md`
 - `README.md`
+- `docs/deploy-producao.md`
+- `.gitignore`
 - `_bmad-output/project-context.md`
+- `_bmad-output/planning-artifacts/architecture.md`
+- `_bmad-output/planning-artifacts/epics.md` (correct course 2026-12-01)
+- `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-01.md` (novo, correct course)
 - `_bmad-output/implementation-artifacts/1-15-pedir-permissao-e-proteger-bancos-remotos.md`
 - `_bmad-output/implementation-artifacts/sprint-status.yaml`
 

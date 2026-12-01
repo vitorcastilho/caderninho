@@ -307,7 +307,7 @@ console.log(JSON.stringify({
 - PR da story para `staging` (squash) → CI verde → validação em staging
 - Ao fim do épico, sem pendências em staging: PR `staging → main` com **merge commit** (nunca squash; nunca apagar `staging`) → validação em produção
 - Toda story passa por `create-story` → `dev-story` → `code-review`, invocados de verdade; o hook `.claude/hooks/bmad-story-guard.mjs` e o job de CI `bmad-process` conferem
-- O PO conduz: o Claude não invoca workflow/agente BMAD nem começa a próxima etapa sem o sim do PO, e não roda comandos em staging/produção nem lê `.env.migrate.*` (Story 1.15 — ver "Quem conduz" e "Bancos remotos" no `CLAUDE.md`; hooks `bmad-skill-guard.mjs` e `remote-db-guard.mjs`)
+- O PO conduz: o Claude não invoca workflow/agente BMAD nem começa a próxima etapa sem o sim do PO, e não roda comandos em staging/produção nem cria ou busca credencial de banco remoto — operação remota só pelo CI (Story 1.15 — ver "Quem conduz" e "Bancos remotos" no `CLAUDE.md`; hook `bmad-skill-guard.mjs` e `permissions.deny` do `.claude/settings.json`)
 
 **CI/CD (GitHub Actions + Vercel):**
 
@@ -323,12 +323,12 @@ console.log(JSON.stringify({
 **3 Ambientes isolados:**
 
 - **Development**: Supabase CLI + Docker local (`npm run db:start` + `npm run dev`); `.env.local` pelo pooler local `postgresql://postgres.pooler-dev:postgres@127.0.0.1:54329/postgres`
-- **Staging**: Vercel preview + projeto Supabase de staging; migrations manuais pelo `.env.migrate.staging` (pooler 6543)
-- **Production**: Vercel production + projeto Supabase de produção; migrations manuais pelo `.env.migrate.production` (pooler 6543)
-- Arquivos `.env.migrate.*`: só o `DATABASE_URL` (o `db:migrate` recusa outras chaves), no `.gitignore` (todo `.env*`, exceto `.env.example`). Nunca criar `.env.production.local`: `next.config.ts` e `db:migrate` recusam rodar com ele (ou com `.env.staging.local`) na raiz
+- **Staging**: Vercel preview + projeto Supabase de staging; migrations só pelo CI (`deploy-migrations`, secret `STAGING_DATABASE_URL`, pooler 6543)
+- **Production**: Vercel production + projeto Supabase de produção; migrations só pelo CI (`deploy-migrations`, secret `PRODUCTION_DATABASE_URL`, pooler 6543)
+- Nenhuma credencial de banco remoto na máquina local (Story 1.15); todo `.env*` no `.gitignore`, exceto `.env.example`. Nunca criar `.env.production.local`: `next.config.ts` e `db:migrate` recusam rodar com ele (ou com `.env.staging.local`) na raiz
   (nem `.env.production`/`.env.development*`): o Next carrega esses arquivos e o app local usaria outro banco
 - Cada ambiente com banco Supabase separado (isolamento total de dados)
-- Migrations com `npm run db:migrate -- --env <local|staging|production>` (`scripts/migrate.ts`), nunca `drizzle-kit migrate`/`push` em banco remoto; `db:push`/`db:studio` só no banco local
+- Migrations locais com `npm run db:migrate` (`scripts/migrate.ts`, `.env.local`); staging/produção só no GitHub Actions (o script recusa `--env staging|production` fora dele); nunca `drizzle-kit migrate`/`push` em banco remoto; `db:push`/`db:studio` só no banco local
 
 **Processo de validação visual:**
 
@@ -343,7 +343,7 @@ console.log(JSON.stringify({
 
 ### Critical Don't-Miss Rules
 
-- **Um só caminho de conexão (Story 1.13):** app e migrations usam o pooler do Supabase em **modo transação** em todos os ambientes (local `54329`, staging/produção `6543`), com `prepare: false`. Migrations: `npm run db:migrate -- --env <local|staging|production>` (produção exige `--confirm-production`); nunca colar URL com senha no terminal. O `db:migrate` recusa: `DATABASE_URL` do shell fora do GitHub Actions (vale só o arquivo do ambiente), local fora de `127.0.0.1:54329`, staging/produção fora da 6543 ou com o project ref de outro ambiente (refs só em `scripts/lib/migrate-env.ts`), produção sem `--confirm-production`, URL com `$` lida de arquivo (o Next expande `$VAR` nos arquivos `.env` e o migrate não; codifique `$` da senha como `%24`), `--env` repetido, `--confirm-production` fora de produção, usuário e host com project refs diferentes e argumentos desconhecidos (inclusive sem o `--` do npm). Staging e produção recebem migrations pelo job `deploy-migrations` depois do merge. Testes de banco/migration só no Supabase (local zerado com `npm run db:reset:local`), nunca num Postgres "puro".
+- **Um só caminho de conexão (Story 1.13):** app e migrations usam o pooler do Supabase em **modo transação** em todos os ambientes (local `54329`, staging/produção `6543`), com `prepare: false`. Migrations: `npm run db:migrate` no local; staging/produção só no GitHub Actions (job `deploy-migrations`; produção com `--confirm-production`; emergência = "Re-run" do job); nunca colar URL com senha no terminal. O `db:migrate` recusa: staging/produção fora do GitHub Actions (antes de ler arquivo ou conectar), `DATABASE_URL` do shell fora do GitHub Actions (vale só o `.env.local`), local fora de `127.0.0.1:54329`, staging/produção fora da 6543 ou com o project ref de outro ambiente (refs só em `scripts/lib/migrate-env.ts`), produção sem `--confirm-production`, URL com `$` lida de arquivo (o Next expande `$VAR` nos arquivos `.env` e o migrate não; codifique `$` da senha como `%24`), `--env` repetido, `--confirm-production` fora de produção, usuário e host com project refs diferentes e argumentos desconhecidos (inclusive sem o `--` do npm). Staging e produção recebem migrations pelo job `deploy-migrations` depois do merge. Testes de banco/migration só no Supabase (local zerado com `npm run db:reset:local`), nunca num Postgres "puro".
 - **Hierarquia de gastos (FR38):** classificação → categoria → subcategoria → estabelecimento (opcional). Categoria é o grande grupo (Alimentação, Transporte); subcategoria é o tipo de gasto (Supermercado, Gasolina, Pedágio). **Nunca** use uma subcategoria como categoria em código, seeds, sugestões, testes ou exemplos — siga o `proto-08` e a seção "Modelo da Hierarquia de Gastos" da arquitetura. Orçamento e método de pagamento são opcionais em todos os níveis.
 
 **Gotchas do Stack:**
@@ -398,4 +398,4 @@ console.log(JSON.stringify({
 - Revisar periodicamente para remover regras que se tornaram óbvias
 - Adicionar novas regras quando padrões emergirem durante o desenvolvimento
 
-Last Updated: 2026-11-17
+Last Updated: 2026-12-01

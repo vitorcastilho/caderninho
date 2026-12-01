@@ -10,26 +10,25 @@ import {
   envFilePath,
   describeTarget,
   checkTarget,
+  checkRemoteMigrateAllowed,
   resolveDatabaseUrl,
   databaseUrlFromEnvFile,
-  checkEnvFileKeys,
   legacyEnvFilesError,
   LEGACY_ENV_FILES,
   isGithubActions,
   type MigrateArgs,
 } from './lib/migrate-env';
 
-// Uso (Story 1.13):
-//   npm run db:migrate                                   → .env.local (padrão)
-//   npm run db:migrate -- --env staging                  → .env.migrate.staging
-//   npm run db:migrate -- --env production --confirm-production → .env.migrate.production
-// Os arquivos .env.migrate.* têm só o DATABASE_URL e nunca se chamam
-// .env.production.local: o Next carrega esse nome em todo next build/start.
-// Fora do CI (GitHub Actions) a URL vem só do arquivo do ambiente, nunca do
-// shell. No CI não há arquivo: o DATABASE_URL vem da variável do job (secret do
-// repositório).
-// Caminhos a partir da raiz do repositório: o script funciona de qualquer
-// diretório (`npx tsx scripts/migrate.ts` fora da raiz lê o mesmo arquivo).
+// Uso:
+//   npm run db:migrate            → banco local (.env.local, pooler 54329)
+// Staging e produção só no CI (Story 1.15, correct course 2026-12-01): o job
+// deploy-migrations do GitHub Actions roda `--env staging` ou
+// `--env production --confirm-production` com o DATABASE_URL do secret do
+// repositório. Fora do GitHub Actions o script recusa antes de ler qualquer
+// arquivo ou conectar; não existe credencial de banco remoto na máquina local.
+// Emergência: "Re-run" do job no GitHub.
+// O .env.local é lido da raiz do repositório: o script funciona de qualquer
+// diretório.
 const ROOT_DIR = resolve(__dirname, '..');
 
 let args: MigrateArgs;
@@ -40,20 +39,22 @@ try {
   process.exit(1);
 }
 
+// Antes de qualquer leitura de arquivo ou conexão.
+const remoteCheck = checkRemoteMigrateAllowed(args.env, process.env);
+if (!remoteCheck.ok) {
+  console.error(`Migration cancelada: ${remoteCheck.reason}`);
+  process.exit(1);
+}
+
 const legacyError = legacyEnvFilesError(LEGACY_ENV_FILES.filter((file) => existsSync(join(ROOT_DIR, file))));
 if (legacyError) {
   console.error(`Migration cancelada: ${legacyError}`);
   process.exit(1);
 }
 
-const envFile = envFilePath(args.env, ROOT_DIR);
-const envFileContent = existsSync(envFile) ? readFileSync(envFile, 'utf8') : undefined;
-
-const keysCheck = checkEnvFileKeys(args.env, envFileContent);
-if (!keysCheck.ok) {
-  console.error(`Migration cancelada: ${keysCheck.reason}`);
-  process.exit(1);
-}
+// Só o local tem arquivo; staging/produção (no CI) usam só a variável do job.
+const envFile = args.env === 'local' ? envFilePath(ROOT_DIR) : undefined;
+const envFileContent = envFile && existsSync(envFile) ? readFileSync(envFile, 'utf8') : undefined;
 
 const resolved = resolveDatabaseUrl({
   env: args.env,

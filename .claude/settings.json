@@ -1,4 +1,21 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(supabase link *)",
+      "Bash(supabase db push *)",
+      "Bash(supabase db pull *)",
+      "Bash(supabase db dump *)",
+      "Bash(npx supabase link *)",
+      "Bash(npx supabase db push *)",
+      "Bash(npx supabase db pull *)",
+      "Bash(npx supabase db dump *)",
+      "Bash(vercel env pull *)",
+      "Bash(npx vercel env pull *)",
+      "mcp__plugin_vercel_vercel__get_project_env",
+      "mcp__plugin_vercel_vercel__filter_project_envs",
+      "mcp__plugin_vercel_vercel__get_shared_env_var"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -8,17 +25,6 @@
             "type": "command",
             "command": "node",
             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/bmad-story-guard.mjs"],
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|Read|Grep|Write|Edit|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/remote-db-guard.mjs"],
             "timeout": 10
           }
         ]
