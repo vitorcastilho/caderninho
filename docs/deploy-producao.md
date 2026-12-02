@@ -52,6 +52,7 @@ No CI, o script recusa staging/produção fora da porta 6543 ou com o project re
 2. Clicar em "Add New → Project"
 3. Importar o repositório `vitorcastilho/caderninho`
 4. Manter configurações padrão (Framework Preset: Next.js é detectado automaticamente)
+   - Em **Settings → Build and Deployment → Node.js Version**, deixar o mesmo major do `engines.node` do `package.json` (26.x, igual ao `.nvmrc`, ao container e ao CI). Com o `engines.node` definido, a Vercel usa a versão dele
 5. Adicionar as variáveis de ambiente (ver seção abaixo) **antes do primeiro deploy**
 6. Clicar em "Deploy"
 
@@ -119,6 +120,7 @@ Se quiser um staging com banco separado, cadastrar as mesmas variáveis acima ma
 - [ ] Copiar as 4 credenciais do Supabase (URL, anon key, service role key, DATABASE_URL)
 - [ ] Guardar a URL (porta 6543) no secret `PRODUCTION_DATABASE_URL` do repositório — as migrations rodam no merge em `main` (para reaplicar: "Re-run" do job `deploy-migrations`)
 - [ ] Criar conta na Vercel e importar o repositório
+- [ ] Conferir em Settings → Build and Deployment que a **Node.js Version** é a do `engines.node` (26.x)
 - [ ] Criar credenciais OAuth no Google Cloud Console
 - [ ] Cadastrar todas as 10 variáveis de ambiente na Vercel (tabela acima)
 - [ ] Fazer o primeiro deploy

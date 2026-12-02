@@ -357,14 +357,14 @@ async function createTransaction(input: CreateTransactionInput): Promise<Result<
 
 | Ambiente | Finalidade | Infraestrutura | Branch |
 |---|---|---|---|
-| **Development** | Desenvolvimento local + TDD | Supabase CLI + Docker (PostgreSQL, Realtime, Auth locais) | feature branches |
+| **Development** | Desenvolvimento local + TDD | App Next em container (compose, modos dev/prod) + Supabase CLI no Docker | feature branches |
 | **Staging** | Validação pré-produção | Vercel preview deploy + projeto Supabase de staging | `staging` |
 | **Production** | Usuários reais | Vercel production + projeto Supabase de produção | `main` |
 
 - Cada ambiente com **banco Supabase separado** (isolamento total de dados)
 - Variáveis de ambiente configuradas por ambiente na Vercel
 - Drizzle-kit roda migrations em cada ambiente independentemente
-- Development 100% local via Docker (Supabase CLI): `npm run db:start` + `npm run dev`
+- Development 100% local via Docker: `npm run db:start` (Supabase CLI) + `npm run app:up` (app em container); `npm run dev` fora do container continua como alternativa
 
 **Um só caminho de conexão (Story 1.13):** app e migrations conectam pelo **pooler do Supabase (Supavisor) em modo transação**, com `prepare: false` no driver, em todos os ambientes — problemas de conexão aparecem no local ou no CI, não depois do deploy.
 
@@ -385,6 +385,19 @@ async function createTransaction(input: CreateTransactionInput): Promise<Result<
 - Nunca a conexão direta (54322 local, 5432 remota) — nem no app, nem nas migrations
 - Testar migrations do zero: `npm run db:reset:local` (zera o Supabase local e aplica tudo pelo pooler). Testes de banco só no Supabase, nunca num Postgres "puro" (sem `auth.uid()`)
 
+**Paridade por containers (Story 1.16):** o app Next roda localmente em container (`Dockerfile` multi-stage + `compose.yaml`), na rede Docker do Supabase local (`supabase_network_caderninho`).
+
+| O container garante | O container não garante |
+|---|---|
+| Uma só versão do Node (`.nvmrc` + `engines.node`) para container, CI e Vercel | A Vercel roda o app em Functions (serverless, Fluid Compute), não em container: cold start, limites de função e roteamento da Vercel não são reproduzidos |
+| Modo `prod` (`npm run app:up:prod`) = `next build` + `next start`, a mesma sequência do deploy | |
+| Conexão pelo pooler em modo transação na porta **6543** dentro da rede Docker (`supabase_pooler_caderninho:6543`), igual a staging/produção | |
+| Serviços locais iguais aos do CI (Supabase CLI no Docker; job `app-container`) | |
+
+- Modo `dev` (`npm run app:up`): `next dev` com o código montado como volume (hot reload). As variáveis vêm do `.env.local`; o compose só troca o `DATABASE_URL` pelo endereço do pooler na rede Docker. Com o volume, o `next dev` também enxerga e lê os `.env*` da pasta do projeto (como no `npm run dev`); o `DATABASE_URL` do compose prevalece.
+- Modo `prod` (`npm run app:up:prod`): nenhum `.env*` entra na imagem; as variáveis de runtime vêm do `.env.local` pelo `env_file`. As `NEXT_PUBLIC_*` são embutidas no `next build` da imagem, sem o `.env.local` (o `NEXT_PUBLIC_APP_URL` cai no padrão `http://localhost:3000`).
+- Migrations continuam rodando na máquina (`npm run db:migrate`, pooler 54329), não no container.
+
 #### CI/CD Pipeline: GitHub Actions + Vercel
 
 | Evento | Ação Automática |
@@ -401,6 +414,7 @@ async function createTransaction(input: CreateTransactionInput): Promise<Result<
 | `ci` | PR e push | Lint, type-check, Vitest e `next build` |
 | `bmad-process` | PR | Confere se as stories alteradas passaram pelos workflows BMAD (Story 1.14) |
 | `migrations` | PR e push | Sobe o Supabase (Postgres + Supavisor) e aplica **todas as migrations do zero pelo pooler em modo transação** (54329); roda de novo e confere que todas do journal foram aplicadas; antes, falha se `drizzle-kit generate` gerar arquivo novo (schema sem migration) |
+| `app-container` | PR e push | Constrói a imagem, sobe o app em modo prod contra o Supabase do CI e confere que responde (Story 1.16) |
 | `deploy-migrations` | Push em `staging`/`main`, depois de `ci` e `migrations` | Aplica as migrations no banco do ambiente com a URL do **secret do repositório** (`STAGING_DATABASE_URL` ou `PRODUCTION_DATABASE_URL`, porta 6543). Em `main` roda com `--confirm-production` — o merge `staging → main` é a confirmação. Sem o secret, avisa e não falha |
 
 - Secrets do repositório, não Environments do GitHub (o plano gratuito não tem Environments em repositório privado)

@@ -1,0 +1,17 @@
+# Segredos nunca entram na imagem: as variáveis de runtime vêm do compose (env_file).
+.env*
+!.env.example
+node_modules
+.next
+.git
+.vercel
+.supabase
+coverage
+test-results
+playwright-report
+blob-report
+*.tsbuildinfo
+next-env.d.ts
+.claude
+_bmad
+_bmad-output
