@@ -1,6 +1,6 @@
 # Story 1.16: App em container igual a staging e produção
 
-Status: ready-for-dev
+Status: review
 
 <!-- Criada pelo create-story (comando /bmad-bmm-create-story 1-16 digitado pelo PO) em 2026-12-01, a partir do correct course de 2026-12-01 (_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-01.md, 4.3, 4.5b, 4.5c e ação P3). -->
 
@@ -63,11 +63,11 @@ Hoje: Supabase local já roda em Docker (`npm run db:start`); o app roda fora de
   - [x] 4.2 `architecture.md`: 4.5b (linha Development e subseção "Paridade por containers") e linha `app-container` da 4.5c (texto nas Dev Notes); bullet "Development 100% local via Docker" com o `app:up`
   - [x] 4.3 `_bmad-output/project-context.md`: "3 Ambientes isolados" → Development com `npm run app:up` (container) e Node do `.nvmrc`
   - [x] 4.4 `docs/deploy-producao.md`: no passo da Vercel e no checklist, "Node.js Version" igual ao `engines.node` (ação P3 do PO)
-- [ ] Task 5 (AC: #6, #8): validação
+- [x] Task 5 (AC: #6, #8): validação
   - [x] 5.1 `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, `npx next build`, `check-story-process` local
   - [x] 5.2 Teste real na sessão (só local; Supabase local no ar, conferido com `npm run db:status`): `npm run app:up` → `curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login` = 200; editar um texto em `src/` e conferir o reflexo sem reiniciar; `npm run app:down`; `npm run app:up:prod` → `/login` 200 e a requisição da Decisão 2; `npm run app:down`; `npm run dev` fora do container continua subindo. Registrar no Debug Log. Se o `npm run dev` do PO estiver na porta 3000, perguntar antes de parar qualquer processo
-  - [ ] 5.3 Commit (`git commit -F <arquivo>`, sem `Co-Authored-By`), push e PR para `staging` (`gh pr create --body-file`, sem "Generated with Claude Code"); CI verde, inclusive `app-container`
-  - [ ] 5.4 Lembrar o PO da ação P3 (Node da Vercel igual ao `engines.node`) e de instalar o Node do `.nvmrc` na máquina (ex.: `nvm install`), registrando a confirmação
+  - [x] 5.3 Commit (`git commit -F <arquivo>`, sem `Co-Authored-By`), push e PR para `staging` (`gh pr create --body-file`, sem "Generated with Claude Code"); CI verde, inclusive `app-container`
+  - [x] 5.4 Lembrar o PO da ação P3 (Node da Vercel igual ao `engines.node`) e de instalar o Node do `.nvmrc` na máquina (ex.: `nvm install`), registrando a confirmação
 
 ## Dev Notes
 
@@ -276,9 +276,33 @@ Claude Opus 5.5 (claude-opus-5-5), workflow `dev-story` (comando `/bmad-bmm-dev-
 - Task 5.1: `npx tsc --noEmit` 0 erros; `npm run lint` 0 avisos; `npx vitest run` → `Test Files 152 passed (152)`, `Tests 1439 passed (1439)`; `npx next build` ok; `check-story-process` local → `Processo BMAD ok.`
 - Task 5.2 (teste real, só local; Supabase local no ar, porta 3000 livre): `npm run app:up` → `/login` 200 (~130 s, quase tudo no build da imagem; `Ready in 1533ms`); hot reload: placeholder do `LoginForm.tsx` alterado → refletido em ~1 s, sem reinício (`RestartCount=0`), arquivo restaurado (`git diff` vazio); nenhum arquivo de root criado no projeto; `npm run app:down` ok. `npm run app:up:prod` → `/login` 200 (~24 s, `next start` `Ready in 331ms`); no container: Node `v26.14.0`, `NODE_ENV=production`, só `.env.example` em `/app`; `POST /api/auth/sign-up/email` (com `Origin`) → 200 e `select count(*) from users where email = …` = 1; `DATABASE_URL` no container → `supabase_pooler_caderninho:6543/postgres`; `npm run app:down` ok. `npx next dev` no host → `/login` 200 (AC 6). Hot reload sem `WATCHPACK_POLLING` no Linux.
 - O teste deixou um usuário `container-test-1796168721@example.com` no banco local (some com `npm run db:reset:local`).
+- Task 5.3: commit `b9ecb02`, PR #55 para `staging`. CI da PR verde: `ci` (2m22s), `bmad-process` (58s), `migrations` (2m25s), `app-container` (5m21s); `deploy-migrations` pulado (só push).
+- Task 5.4: PO lembrado das duas ações; confirmou (2026-12-01) o Node 26 instalado na máquina e a **Node.js Version** da Vercel já em 26.x (ação P3).
 
 ### Completion Notes List
 
 - 2026-12-01 (create-story): Ultimate context engine analysis completed - comprehensive developer guide created. Criada pelo workflow `create-story` (comando `/bmad-bmm-create-story 1-16` digitado pelo PO), a partir da 4.3/4.5b/4.5c do correct course de 2026-12-01; decisões de criação listadas para o PO confirmar antes do `dev-story`.
 
+- 2026-12-01 (dev-story): implementada com TDD. Node 26 fixado em `.nvmrc`/`engines.node`/`Dockerfile`/CI (Decisão 1 do PO: 26, não o 24 recomendado); `Dockerfile` multi-stage (`dev`: `next dev`; `prod`: `next build` + `next start`), usuário `node`, Debian slim, só `DATABASE_URL` como `ARG` de build (o único necessário, conferido); `compose.yaml` com `app-dev`/`app-prod` na rede `supabase_network_caderninho`, pelo pooler `supabase_pooler_caderninho:6543`, `NODE_ENV: production` fixo no `app-prod`; scripts `app:up`, `app:up:prod`, `app:down`; job `app-container` com `GET /login` e `POST /api/auth/sign-up/email` + contagem no banco (Decisão 2). 25 testes de configuração em `scripts/container-parity.test.ts`. Teste real ok nos dois modos e `npm run dev` no host; CI da PR #55 verde. Docs: README, arquitetura (4.5b e linha `app-container`), `project-context.md`, `docs/deploy-producao.md`.
+- Fora do escopo, só registrado: o `npm run db:start` local sobe a pilha completa do Supabase (11 containers), mas o app usa só `db` + `pooler` (o CI já sobe só esses dois). O PO perguntou por que há tantos containers; enxugar seria uma story ou correct course futuro, se o PO quiser.
+
 ### File List
+
+- `.nvmrc` (novo)
+- `Dockerfile` (novo)
+- `.dockerignore` (novo)
+- `compose.yaml` (novo)
+- `scripts/container-parity.test.ts` (novo)
+- `package.json`
+- `package-lock.json`
+- `.github/workflows/ci.yml`
+- `README.md`
+- `docs/deploy-producao.md`
+- `_bmad-output/planning-artifacts/architecture.md`
+- `_bmad-output/project-context.md`
+- `_bmad-output/implementation-artifacts/1-16-app-em-container-igual-a-staging-e-producao.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml`
+
+## Change Log
+
+- 2026-12-01: Story 1.16 implementada (dev-story): Node 26 fixado, app Next em container (modos dev e prod), job de CI `app-container`, documentação. Status → `review`.
