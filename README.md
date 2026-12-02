@@ -67,7 +67,7 @@ npm run app:up
 
 A aplicação estará disponível em `http://localhost:3000`. Para derrubar: `npm run app:down`.
 
-O container usa a mesma versão do Node do deploy e conecta ao banco pelo pooler em modo transação na porta 6543, dentro da rede Docker do Supabase local (`supabase_network_caderninho`), como staging e produção. As variáveis vêm do `.env.local`; só o `DATABASE_URL` é trocado pelo endereço do pooler dentro da rede.
+O container usa a mesma versão do Node do deploy e conecta ao banco pelo pooler em modo transação na porta 6543, dentro da rede Docker do Supabase local (`supabase_network_caderninho`), como staging e produção. As variáveis vêm do `.env.local`; só o `DATABASE_URL` é trocado pelo endereço do pooler dentro da rede. No modo dev o código é montado como volume, então o `next dev` também lê os `.env*` da pasta, como no `npm run dev`. No modo prod nenhum `.env*` entra na imagem, e as variáveis `NEXT_PUBLIC_*` ficam fixas no `next build` da imagem: o `NEXT_PUBLIC_APP_URL` do `.env.local` não vale ali (o cliente usa o padrão `http://localhost:3000`).
 
 | Modo | Comando | O que roda |
 |---|---|---|
@@ -117,9 +117,9 @@ Copie `.env.example` para `.env.local` e preencha os valores.
 | `npm run dev` | Servidor de desenvolvimento (Turbopack) |
 | `npm run build` | Compila para produção |
 | `npm run start` | Servidor de produção (requer `build` antes) |
-| `npm run app:up` | Sobe o app em container no modo desenvolvimento (`next dev`, hot reload) |
+| `npm run app:up` | Sobe o app em container no modo desenvolvimento (`next dev`, hot reload); recria os volumes do container, então a primeira página compila do zero |
 | `npm run app:up:prod` | Sobe o app em container como no deploy (`next build` + `next start`) |
-| `npm run app:down` | Derruba o app em container (os dois modos) |
+| `npm run app:down` | Derruba o app em container (os dois modos) e remove os volumes do container (`node_modules`, `.next`) |
 | `npm run lint` | ESLint |
 | `npm run type-check` | Verifica tipos TypeScript (`tsc --noEmit`) |
 | `npm run test` | Testes unitários (Vitest) |
@@ -475,11 +475,15 @@ O app em container entra na rede do Supabase local, que só existe com ele no ar
 
 No Linux o container recebe os eventos de arquivo do volume montado. No macOS e no Windows isso pode falhar: acrescente `WATCHPACK_POLLING=true` ao `.env.local` e rode `npm run app:up` de novo.
 
+### `EACCES` ao gravar na pasta do projeto no `npm run app:up`
+
+O container roda como o usuário `node` (UID 1000) e grava na pasta montada (ex.: `next-env.d.ts`). No Linux, com outro UID (`id -u`), o acesso é negado: use o `npm run dev` ou dê permissão de escrita na pasta a esse UID.
+
 ### Porta 3000 ocupada
 
 ```
 Error: Port 3000 is already in use
-Bind for 0.0.0.0:3000 failed: port is already allocated
+Bind for 127.0.0.1:3000 failed: port is already allocated
 ```
 
 O `npm run dev` e o `npm run app:up` (ou `app:up:prod`) disputam a porta 3000: pare um antes de subir o outro (`npm run app:down` derruba o container). Se for outro processo, mate-o:

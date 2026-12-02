@@ -8,7 +8,8 @@ services:
     environment:
       # O .env.local aponta para 127.0.0.1:54329, que dentro do container é o próprio container.
       DATABASE_URL: postgresql://postgres.pooler-dev:postgres@supabase_pooler_caderninho:6543/postgres
-    ports: ["3000:3000"]
+    # Só no localhost: a porta publicada pelo Docker passa por cima do firewall da máquina.
+    ports: ["127.0.0.1:3000:3000"]
     volumes:
       - .:/app
       - /app/node_modules
@@ -22,7 +23,7 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres.pooler-dev:postgres@supabase_pooler_caderninho:6543/postgres
       NODE_ENV: production
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     networks: [supabase]
 
 networks:

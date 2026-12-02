@@ -22,6 +22,7 @@ CMD ["npx", "next", "dev", "-H", "0.0.0.0", "-p", "3000"]
 FROM deps AS builder
 COPY --chown=node:node . .
 # O next build importa o client do banco, que exige DATABASE_URL; nada conecta no build.
+# O valor fica no histórico da imagem (docker history): nunca passar URL real por --build-arg.
 ARG DATABASE_URL=postgresql://postgres.pooler-dev:postgres@supabase_pooler_caderninho:6543/postgres
 RUN npm run build
 

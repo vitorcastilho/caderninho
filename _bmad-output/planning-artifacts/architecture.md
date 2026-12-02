@@ -394,7 +394,8 @@ async function createTransaction(input: CreateTransactionInput): Promise<Result<
 | Conexão pelo pooler em modo transação na porta **6543** dentro da rede Docker (`supabase_pooler_caderninho:6543`), igual a staging/produção | |
 | Serviços locais iguais aos do CI (Supabase CLI no Docker; job `app-container`) | |
 
-- Modo `dev` (`npm run app:up`): `next dev` com o código montado como volume (hot reload). As variáveis vêm do `.env.local`; o compose só troca o `DATABASE_URL` pelo endereço do pooler na rede Docker. Nenhum `.env*` entra na imagem.
+- Modo `dev` (`npm run app:up`): `next dev` com o código montado como volume (hot reload). As variáveis vêm do `.env.local`; o compose só troca o `DATABASE_URL` pelo endereço do pooler na rede Docker. Com o volume, o `next dev` também enxerga e lê os `.env*` da pasta do projeto (como no `npm run dev`); o `DATABASE_URL` do compose prevalece.
+- Modo `prod` (`npm run app:up:prod`): nenhum `.env*` entra na imagem; as variáveis de runtime vêm do `.env.local` pelo `env_file`. As `NEXT_PUBLIC_*` são embutidas no `next build` da imagem, sem o `.env.local` (o `NEXT_PUBLIC_APP_URL` cai no padrão `http://localhost:3000`).
 - Migrations continuam rodando na máquina (`npm run db:migrate`, pooler 54329), não no container.
 
 #### CI/CD Pipeline: GitHub Actions + Vercel

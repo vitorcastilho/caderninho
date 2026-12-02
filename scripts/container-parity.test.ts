@@ -144,11 +144,11 @@ describe('compose.yaml (AC 2, 3, 4)', () => {
   it.each([
     ['app-dev', () => dev],
     ['app-prod', () => prod],
-  ])('%s: env_file só .env.local, DATABASE_URL do pooler da rede Docker, porta 3000 e rede supabase', (_name, block) => {
+  ])('%s: env_file só .env.local, DATABASE_URL do pooler da rede Docker, porta 3000 só no localhost e rede supabase', (_name, block) => {
     const service = block();
     expect(service).toMatch(/^ {4}env_file: \.env\.local$/m);
     expect(service).toContain(`DATABASE_URL: ${DOCKER_POOLER_URL}`);
-    expect(service).toMatch(/^ {4}ports: \["3000:3000"\]$/m);
+    expect(service).toMatch(/^ {4}ports: \["127\.0\.0\.1:3000:3000"\]$/m);
     expect(service).toMatch(/^ {4}networks: \[supabase\]$/m);
   });
 
@@ -170,10 +170,19 @@ describe('compose.yaml (AC 2, 3, 4)', () => {
 describe('scripts app:* do package.json (AC 2, 3)', () => {
   const { scripts } = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
 
-  it('app:up sobe o modo dev, app:up:prod o modo prod e app:down derruba os dois', () => {
-    expect(scripts['app:up']).toBe('docker compose --profile dev up --build');
-    expect(scripts['app:up:prod']).toBe('docker compose --profile prod up --build');
-    expect(scripts['app:down']).toBe('docker compose --profile dev --profile prod down');
+  it('app:up:prod sobe o modo prod e app:down derruba os dois', () => {
+    expect(scripts['app:up:prod']).toMatch(/^docker compose --profile prod up --build\b/);
+    expect(scripts['app:down']).toMatch(/^docker compose --profile dev --profile prod down\b/);
+  });
+
+  it('app:up remove o container anterior e os volumes dele antes de subir (node_modules da imagem nova, sem volume órfão)', () => {
+    expect(scripts['app:up']).toBe(
+      'docker compose --profile dev down --volumes && docker compose --profile dev up --build',
+    );
+  });
+
+  it('app:down remove os volumes anônimos do container', () => {
+    expect(scripts['app:down']).toMatch(/\s(-v|--volumes)(\s|$)/);
   });
 
   it('dev, build e start continuam os comandos puros do Next (AC 6)', () => {
@@ -206,12 +215,19 @@ describe('job app-container do CI (AC 5)', () => {
     expect(job).toMatch(/docker compose --profile prod up -d --build/);
   });
 
-  it('confere GET /login = 200 e uma escrita no banco pelo POST /api/auth/sign-up/email', () => {
-    expect(job).toMatch(/http:\/\/localhost:3000\/login/);
-    expect(job).toMatch(/-X POST[^\n]*http:\/\/localhost:3000\/api\/auth\/sign-up\/email/);
+  it('falha se GET /login não responder 200', () => {
+    expect(job).toMatch(/test "\$\(curl -s -o \/dev\/null -w '%\{http_code\}' http:\/\/localhost:3000\/login\)" = 200/);
   });
 
-  it('em falha imprime os logs do container', () => {
+  it('falha se o POST /api/auth/sign-up/email não responder 200 ou o usuário não estiver no banco', () => {
+    expect(job).toMatch(/status=\$\(curl [^\n]*-X POST[^\n]*http:\/\/localhost:3000\/api\/auth\/sign-up\/email/);
+    expect(job).toMatch(/^\s+test "\$status" = 200$/m);
+    expect(job).toMatch(/users=\$\(docker exec supabase_db_caderninho psql [^\n]*select count\(\*\) from users where email = 'ci@example\.com'/);
+    expect(job).toMatch(/^\s+test "\$users" = 1$/m);
+  });
+
+  it('em falha imprime os logs do container e sempre derruba o app no fim', () => {
     expect(job).toMatch(/if: failure\(\)\n\s+run: docker compose --profile prod logs/);
+    expect(job).toMatch(/if: always\(\)\n\s+run: docker compose --profile prod down/);
   });
 });
